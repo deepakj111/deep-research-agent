@@ -13,8 +13,6 @@ from functools import wraps
 
 import jwt
 
-SECRET = os.environ.get("MCP_JWT_SECRET", "")
-
 
 def require_auth(
     func: typing.Callable[..., typing.Awaitable[typing.Any]],

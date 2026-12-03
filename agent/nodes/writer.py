@@ -54,97 +54,87 @@ def _get_polish_llm():
     )
 
 
-async def _filter_report_with_llm(report: ReportOutput, query: str, meta=None) -> ReportOutput:
-    """Pass report through an LLM filtering step to remove intermediate noise & tool artifacts."""
+async def _apply_synthesis_pass(
+    llm,
+    system_prompt: str,
+    user_prompt: str,
+    report: ReportOutput,
+    *,
+    timeout: float,
+    label: str,
+    meta=None,
+) -> ReportOutput:
+    """Invoke a structured SynthesisOutput pass and merge non-empty sections into report."""
     try:
-        llm = _get_filter_llm()
         cb = TokenCostCallback()
-        key_findings_str = "\n".join([f"- {kf.claim}" for kf in report.key_findings])
-        emerging_trends_str = "\n".join([f"- {et}" for et in report.emerging_trends])
-
-        user_msg = FILTER_USER.format(
-            query=query,
-            title=report.title,
-            executive_summary=report.executive_summary,
-            introduction=report.introduction,
-            detailed_analysis=report.detailed_analysis,
-            key_findings=key_findings_str,
-            emerging_trends=emerging_trends_str,
-        )
-
-        filtered_out: SynthesisOutput = await asyncio.wait_for(
+        out: SynthesisOutput = await asyncio.wait_for(
             llm.ainvoke(
                 [
-                    {"role": "system", "content": FILTER_SYSTEM},
-                    {"role": "user", "content": user_msg},
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
                 ],
                 config={"callbacks": [cb]},
             ),
-            timeout=20.0,
+            timeout=timeout,
         )
-
         if meta:
             meta.total_input_tokens += cb.total_input_tokens
             meta.total_output_tokens += cb.total_output_tokens
             meta.estimated_cost_usd += cb.total_cost_usd
 
-        if filtered_out:
-            report.title = filtered_out.title or report.title
-            report.executive_summary = filtered_out.executive_summary or report.executive_summary
-            report.introduction = filtered_out.introduction or report.introduction
-            report.detailed_analysis = filtered_out.detailed_analysis or report.detailed_analysis
-            if filtered_out.emerging_trends:
-                report.emerging_trends = filtered_out.emerging_trends
+        if out:
+            report.title = out.title or report.title
+            report.executive_summary = out.executive_summary or report.executive_summary
+            report.introduction = out.introduction or report.introduction
+            report.detailed_analysis = out.detailed_analysis or report.detailed_analysis
+            if out.emerging_trends:
+                report.emerging_trends = out.emerging_trends
     except Exception as exc:
-        logger.warning("[Writer] LLM report filtering skipped/failed: %s", exc)
-
+        logger.warning("[Writer] LLM %s skipped/failed: %s", label, exc)
     return report
+
+
+async def _filter_report_with_llm(report: ReportOutput, query: str, meta=None) -> ReportOutput:
+    """Remove intermediate operational noise and tool artifacts from the draft report."""
+    user_msg = FILTER_USER.format(
+        query=query,
+        title=report.title,
+        executive_summary=report.executive_summary,
+        introduction=report.introduction,
+        detailed_analysis=report.detailed_analysis,
+        key_findings="\n".join(f"- {kf.claim}" for kf in report.key_findings),
+        emerging_trends="\n".join(f"- {et}" for et in report.emerging_trends),
+    )
+    return await _apply_synthesis_pass(
+        _get_filter_llm(),
+        FILTER_SYSTEM,
+        user_msg,
+        report,
+        timeout=20.0,
+        label="filtering",
+        meta=meta,
+    )
 
 
 async def _polish_report_with_llm(report: ReportOutput, query: str, meta=None) -> ReportOutput:
     """Refine report formatting for clarity, scannability, and clean Markdown tables."""
-    try:
-        llm = _get_polish_llm()
-        cb = TokenCostCallback()
-        emerging_trends_str = "\n".join([f"- {et}" for et in report.emerging_trends])
-
-        user_msg = POLISH_USER.format(
-            query=query,
-            title=report.title,
-            executive_summary=report.executive_summary,
-            introduction=report.introduction,
-            detailed_analysis=report.detailed_analysis,
-            emerging_trends=emerging_trends_str,
-        )
-
-        polished_out: SynthesisOutput = await asyncio.wait_for(
-            llm.ainvoke(
-                [
-                    {"role": "system", "content": POLISH_SYSTEM},
-                    {"role": "user", "content": user_msg},
-                ],
-                config={"callbacks": [cb]},
-            ),
-            timeout=25.0,
-        )
-
-        if meta:
-            meta.total_input_tokens += cb.total_input_tokens
-            meta.total_output_tokens += cb.total_output_tokens
-            meta.estimated_cost_usd += cb.total_cost_usd
-
-        if polished_out:
-            report.title = polished_out.title or report.title
-            report.executive_summary = polished_out.executive_summary or report.executive_summary
-            report.introduction = polished_out.introduction or report.introduction
-            report.detailed_analysis = polished_out.detailed_analysis or report.detailed_analysis
-            if polished_out.emerging_trends:
-                report.emerging_trends = polished_out.emerging_trends
-            logger.info("[Writer] LLM polish pass completed successfully.")
-    except Exception as exc:
-        logger.warning("[Writer] LLM report polishing skipped/failed: %s", exc)
-
-    return report
+    user_msg = POLISH_USER.format(
+        query=query,
+        title=report.title,
+        executive_summary=report.executive_summary,
+        introduction=report.introduction,
+        detailed_analysis=report.detailed_analysis,
+        emerging_trends="\n".join(f"- {et}" for et in report.emerging_trends),
+    )
+    return await _apply_synthesis_pass(
+        _get_polish_llm(),
+        POLISH_SYSTEM,
+        user_msg,
+        report,
+        timeout=25.0,
+        label="polishing",
+        meta=meta,
+    )
 
 
 def _build_citations(findings) -> list[Citation]:

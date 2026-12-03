@@ -322,7 +322,7 @@ def _format_payload_view(payload_raw: Any) -> str:
 
             items_html.append(
                 f'<div class="tool-result-item">'
-                f'<div><a href="{url}" target="_blank" class="tool-result-title">{html.escape(title_line)}</a></div>'
+                f'<div><a href="{html.escape(url)}" target="_blank" class="tool-result-title">{html.escape(title_line)}</a></div>'
                 f'<div class="tool-result-url">🔗 {html.escape(url)}</div>'
                 f'<div class="tool-result-snippet">{html.escape(snippet)}</div>'
                 f"</div>"
@@ -344,7 +344,7 @@ def _render_status_bar(
     if is_completed and elapsed_frozen is not None:
         elapsed_sec = int(elapsed_frozen)
         badge_class = "stopwatch-badge stopped"
-        badge_icon = "🏁 PDF Generated"
+        badge_icon = "🏁 Complete"
     else:
         start_t = start_time or time.perf_counter()
         elapsed_sec = int(max(0, time.perf_counter() - start_t))
@@ -376,23 +376,18 @@ def _format_thought_card(event: dict) -> str | None:
 
     if etype == "node_start":
         node = event.get("node", "Agent")
-        label = _NODE_LABELS.get(node, node)
-        desc = _NODE_DESCRIPTIONS.get(node, "Processing step...")
+        label = html.escape(_NODE_LABELS.get(node, node))
+        desc = html.escape(_NODE_DESCRIPTIONS.get(node, "Processing step..."))
         inp = event.get("input", "")
         inp_html = ""
         if inp:
             payload_html = _format_payload_view(inp)
-            inp_html = (
-                f"<details open>"
-                f"<summary>📥 Phase Input State & Task Parameters</summary>"
-                f"{payload_html}"
-                f"</details>"
-            )
+            inp_html = f"<details open><summary>📥 Input</summary>{payload_html}</details>"
         return (
             f'<div class="thought-card node_start">'
             f'<div class="thought-card-header">'
             f'<span class="thought-card-icon">{emoji}</span>'
-            f"<span>{label} — Phase Started</span>"
+            f"<span>{label} — Started</span>"
             f'<span style="margin-left:auto;font-size:0.72rem;opacity:0.6;">{ts}</span>'
             f"</div>"
             f'<div class="thought-card-body">{desc}{inp_html}</div>'
@@ -401,26 +396,26 @@ def _format_thought_card(event: dict) -> str | None:
 
     if etype == "node_end":
         node = event.get("node", "Agent")
-        label = _NODE_LABELS.get(node, node)
+        label = html.escape(_NODE_LABELS.get(node, node))
         out = event.get("output", "")
         payload_html = _format_payload_view(out)
         return (
             f'<div class="thought-card node_end">'
             f'<div class="thought-card-header">'
             f'<span class="thought-card-icon">✅</span>'
-            f"<span>{label} — Phase Output Completed</span>"
+            f"<span>{label} — Completed</span>"
             f'<span style="margin-left:auto;font-size:0.72rem;opacity:0.6;">{ts}</span>'
             f"</div>"
             f'<div class="thought-card-body">'
             f"<details open>"
-            f"<summary>⚡ Phase Output, Findings & State Update</summary>"
+            f"<summary>⚡ Output</summary>"
             f"{payload_html}"
             f"</details>"
             f"</div>"
             f"</div>"
         )
     if etype == "llm_start":
-        model = event.get("model", "LLM")
+        model = html.escape(str(event.get("model", "LLM")))
         prompt = event.get("prompt", "")
         payload_html = _format_payload_view(prompt)
         return (
@@ -432,14 +427,14 @@ def _format_thought_card(event: dict) -> str | None:
             f"</div>"
             f'<div class="thought-card-body">'
             f"<details open>"
-            f"<summary>💬 Input Question / System & User Messages</summary>"
+            f"<summary>💬 Prompt Messages</summary>"
             f"{payload_html}"
             f"</details>"
             f"</div>"
             f"</div>"
         )
     if etype == "llm_end":
-        model = event.get("model", "LLM")
+        model = html.escape(str(event.get("model", "LLM")))
         resp = event.get("response", "")
         payload_html = _format_payload_view(resp)
         return (
@@ -451,14 +446,14 @@ def _format_thought_card(event: dict) -> str | None:
             f"</div>"
             f'<div class="thought-card-body">'
             f"<details open>"
-            f"<summary>⚡ LLM Generated Response & Reasoning</summary>"
+            f"<summary>⚡ Response</summary>"
             f"{payload_html}"
             f"</details>"
             f"</div>"
             f"</div>"
         )
     if etype == "tool_call":
-        tool = event.get("tool", "tool")
+        tool = html.escape(str(event.get("tool", "tool")))
         inp = event.get("input", "")
         payload_html = _format_payload_view(inp)
         return (
@@ -470,14 +465,14 @@ def _format_thought_card(event: dict) -> str | None:
             f"</div>"
             f'<div class="thought-card-body">'
             f"<details open>"
-            f"<summary>🔍 Input Payload / Arguments</summary>"
+            f"<summary>🔍 Arguments</summary>"
             f"{payload_html}"
             f"</details>"
             f"</div>"
             f"</div>"
         )
     if etype == "tool_result":
-        tool = event.get("tool", "tool")
+        tool = html.escape(str(event.get("tool", "tool")))
         count = event.get("count", 0)
         full_output = event.get("full_output") or event.get("preview") or ""
         payload_html = _format_payload_view(full_output)
@@ -490,7 +485,7 @@ def _format_thought_card(event: dict) -> str | None:
             f"</div>"
             f'<div class="thought-card-body">'
             f"<details open>"
-            f"<summary>📄 Retrieved Data & Output Content ({count} items)</summary>"
+            f"<summary>📄 Results ({count} items)</summary>"
             f"{payload_html}"
             f"</details>"
             f"</div>"
@@ -498,7 +493,7 @@ def _format_thought_card(event: dict) -> str | None:
         )
     if etype == "hitl_interrupt":
         sources = event.get("relevant_sources", ["web"])
-        sources_str = ", ".join(sources).upper()
+        sources_str = html.escape(", ".join(sources).upper())
         return (
             f'<div class="thought-card">'
             f'<div class="thought-card-header">'
@@ -804,6 +799,139 @@ def _render_download_buttons(
         )
 
 
+def _consume_sse_stream(
+    endpoint: str,
+    payload: dict,
+    run_state: dict,
+    placeholder_id: str,
+    status_ph,
+    log_ph,
+    metrics_ph,
+    *,
+    show_status_column: bool = False,
+) -> tuple[str, dict | None, bool]:
+    """Stream SSE events from the API and update live UI placeholders."""
+    real_run_id = placeholder_id
+    hitl_event = None
+    completed = False
+
+    with (
+        httpx.Client(timeout=httpx.Timeout(600.0, connect=10.0)) as client,
+        client.stream("POST", f"{AGENT_API_URL}{endpoint}", json=payload) as response,
+    ):
+        for line in response.iter_lines():
+            event = _parse_sse_line(line)
+            if event is None:
+                continue
+
+            etype = event.get("type", "")
+
+            card = _format_thought_card(event)
+            if card:
+                run_state["thought_log"].append(card)
+                log_ph.markdown(
+                    '<div class="thought-log">' + "".join(run_state["thought_log"]) + "</div>",
+                    unsafe_allow_html=True,
+                )
+
+            if etype == "token":
+                content = event.get("content", "")
+                run_state["accumulated_report"] += content
+                run_state["token_count"] += max(1, int(len(content) * _AVG_TOKENS_PER_CHAR))
+
+            if etype == "node_start":
+                run_state["node_count"] += 1
+                node = event.get("node", "Agent")
+                label = _NODE_LABELS.get(node, node)
+                desc = _NODE_DESCRIPTIONS.get(node, "Processing step...")
+                status_ph.markdown(
+                    _render_status_bar(f"{label} — {desc}", run_state["start_time"]),
+                    unsafe_allow_html=True,
+                )
+                st.toast(f"🔄 {label} started", icon="🔄")
+            elif etype == "tool_call":
+                run_state["tool_count"] += 1
+                tool = event.get("tool", "tool")
+                status_ph.markdown(
+                    _render_status_bar(f"Invoking {tool}...", run_state["start_time"]),
+                    unsafe_allow_html=True,
+                )
+            elif etype == "tool_result":
+                run_state["source_count"] += event.get("count", 0)
+                tool = event.get("tool", "tool")
+                count = event.get("count", 0)
+                status_ph.markdown(
+                    _render_status_bar(
+                        f"Retrieved {count} results from {tool}", run_state["start_time"]
+                    ),
+                    unsafe_allow_html=True,
+                )
+                st.toast(f"✅ {tool} returned results", icon="✅")
+            elif etype == "hitl_interrupt":
+                hitl_event = event
+                run_state["hitl_event"] = event
+                status_ph.markdown(
+                    _render_status_bar(
+                        "Research Paused — Awaiting Plan Approval", run_state["start_time"]
+                    ),
+                    unsafe_allow_html=True,
+                )
+                server_thread_id = event.get("thread_id", "")
+                if server_thread_id and server_thread_id != placeholder_id:
+                    real_run_id = server_thread_id
+                    st.session_state.run_states[real_run_id] = st.session_state.run_states.pop(
+                        placeholder_id, run_state
+                    )
+                    run_state = st.session_state.run_states[real_run_id]
+                    st.session_state.active_run_id = real_run_id
+            elif etype == "complete":
+                real_run_id = event.get("run_id", placeholder_id)
+                run_state["status"] = "completed"
+                completed = True
+                elapsed_frozen = time.perf_counter() - (
+                    run_state["start_time"] or time.perf_counter()
+                )
+                run_state["elapsed_frozen"] = elapsed_frozen
+                status_ph.markdown(
+                    _render_status_bar(
+                        "Research complete",
+                        run_state["start_time"],
+                        is_completed=True,
+                        elapsed_frozen=elapsed_frozen,
+                    ),
+                    unsafe_allow_html=True,
+                )
+                st.toast("🏁 Research completed!", icon="🎉")
+
+            est_cost = run_state["token_count"] * _OUTPUT_COST_PER_TOKEN
+            with metrics_ph.container():
+                m1, m2, m3, m4, m5 = st.columns(5)
+                if show_status_column:
+                    with m1:
+                        metric_card("Status", run_state["status"].upper())
+                    with m2:
+                        metric_card("Nodes", str(run_state["node_count"]))
+                    with m3:
+                        metric_card("Tool Calls", str(run_state["tool_count"]))
+                    with m4:
+                        metric_card("Sources", str(run_state["source_count"]))
+                    with m5:
+                        metric_card("Est. Cost", f"${est_cost:.4f}")
+                else:
+                    with m1:
+                        metric_card("Nodes", str(run_state["node_count"]))
+                    with m2:
+                        metric_card("Tool Calls", str(run_state["tool_count"]))
+                    with m3:
+                        metric_card("Sources", str(run_state["source_count"]))
+                    with m4:
+                        metric_card("Tokens", f"{run_state['token_count']:,}")
+                    with m5:
+                        metric_card("Est. Cost", f"${est_cost:.4f}")
+
+    return real_run_id, hitl_event, completed
+
+
 def _run_research(query: str, profile: str):
     """Open SSE stream, populate run state in session_state, and render live UI."""
     import uuid
@@ -816,13 +944,12 @@ def _run_research(query: str, profile: str):
     st.session_state.mode = "streaming"
 
     status_ph = st.empty()
-    status_text = "Initializing research pipeline..."
     status_ph.markdown(
-        _render_status_bar(status_text, run_state["start_time"]),
+        _render_status_bar("Initializing research pipeline...", run_state["start_time"]),
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 🧠 Full Agent Chain & Thought Process Trace")
+    st.markdown("### 🧠 Execution Trace")
     log_ph = st.empty()
 
     st.markdown("### 📄 Research Report")
@@ -832,122 +959,16 @@ def _run_research(query: str, profile: str):
     st.markdown("### 📊 Live Execution Metrics")
     metrics_ph = st.empty()
 
-    real_run_id = placeholder_id
-    hitl_event = None
-    completed = False
-
     try:
-        with (
-            httpx.Client(timeout=httpx.Timeout(600.0, connect=10.0)) as client,
-            client.stream(
-                "POST",
-                f"{AGENT_API_URL}/research/stream",
-                json={"query": query, "profile": profile},
-            ) as response,
-        ):
-            for line in response.iter_lines():
-                event = _parse_sse_line(line)
-                if event is None:
-                    continue
-
-                etype = event.get("type", "")
-
-                # Build thought card
-                card = _format_thought_card(event)
-                if card:
-                    run_state["thought_log"].append(card)
-                    log_ph.markdown(
-                        '<div class="thought-log">' + "".join(run_state["thought_log"]) + "</div>",
-                        unsafe_allow_html=True,
-                    )
-
-                # Token streaming — accumulate silently for fallback, do NOT show raw to user
-                if etype == "token":
-                    content = event.get("content", "")
-                    run_state["accumulated_report"] += content
-                    run_state["token_count"] += max(1, int(len(content) * _AVG_TOKENS_PER_CHAR))
-
-                # Metric tracking & activity update
-                if etype == "node_start":
-                    run_state["node_count"] += 1
-                    node = event.get("node", "Agent")
-                    label = _NODE_LABELS.get(node, node)
-                    desc = _NODE_DESCRIPTIONS.get(node, "Processing step...")
-                    status_text = f"{label} — {desc}"
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast(f"🔄 {label} started", icon="🔄")
-                elif etype == "tool_call":
-                    run_state["tool_count"] += 1
-                    tool = event.get("tool", "tool")
-                    status_text = f"Invoking {tool}..."
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                elif etype == "tool_result":
-                    run_state["source_count"] += event.get("count", 0)
-                    tool = event.get("tool", "tool")
-                    count = event.get("count", 0)
-                    status_text = f"Retrieved {count} results from {tool}"
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast(f"✅ {tool} returned results", icon="✅")
-                elif etype == "hitl_interrupt":
-                    hitl_event = event
-                    run_state["hitl_event"] = event
-                    status_text = "Research Paused — Awaiting Plan Approval"
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                    server_thread_id = event.get("thread_id", "")
-                    if server_thread_id and server_thread_id != placeholder_id:
-                        real_run_id = server_thread_id
-                        st.session_state.run_states[real_run_id] = st.session_state.run_states.pop(
-                            placeholder_id, run_state
-                        )
-                        run_state = st.session_state.run_states[real_run_id]
-                        st.session_state.active_run_id = real_run_id
-                elif etype == "complete":
-                    real_run_id = event.get("run_id", placeholder_id)
-                    run_state["status"] = "completed"
-                    completed = True
-                    elapsed_frozen = time.perf_counter() - (
-                        run_state["start_time"] or time.perf_counter()
-                    )
-                    run_state["elapsed_frozen"] = elapsed_frozen
-                    status_text = "Research Complete! PDF Report Generated."
-                    status_ph.markdown(
-                        _render_status_bar(
-                            status_text,
-                            run_state["start_time"],
-                            is_completed=True,
-                            elapsed_frozen=elapsed_frozen,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast("🏁 Research completed!", icon="🎉")
-
-                # Live horizontal metrics row
-                est_cost = run_state["token_count"] * _OUTPUT_COST_PER_TOKEN
-                with metrics_ph.container():
-                    m1, m2, m3, m4, m5 = st.columns(5)
-                    with m1:
-                        metric_card("Nodes", str(run_state["node_count"]))
-                    with m2:
-                        metric_card("Tool Calls", str(run_state["tool_count"]))
-                    with m3:
-                        metric_card("Sources", str(run_state["source_count"]))
-                    with m4:
-                        metric_card("Tokens", f"{run_state['token_count']:,}")
-                    with m5:
-                        metric_card("Est. Cost", f"${est_cost:.4f}")
-
+        real_run_id, hitl_event, completed = _consume_sse_stream(
+            "/research/stream",
+            {"query": query, "profile": profile},
+            run_state,
+            placeholder_id,
+            status_ph,
+            log_ph,
+            metrics_ph,
+        )
     except httpx.ConnectError:
         st.error(f"❌ Could not connect to the Agent API at `{AGENT_API_URL}`.")
         return
@@ -955,26 +976,21 @@ def _run_research(query: str, profile: str):
         st.error(f"❌ Stream error: {type(e).__name__}: {str(e)[:300]}")
         return
 
-    # Move state to the real run_id (if not already done via hitl_interrupt)
     if real_run_id != placeholder_id and placeholder_id in st.session_state.run_states:
         st.session_state.run_states[real_run_id] = st.session_state.run_states.pop(placeholder_id)
         st.session_state.active_run_id = real_run_id
         run_state = st.session_state.run_states[real_run_id]
 
-    # Check if report is ready on server even if complete SSE event was missed
     if not completed and _fetch_formatted_report(real_run_id):
         run_state["status"] = "completed"
         completed = True
 
-    # Refresh history sidebar
     st.session_state.runs_cache = _fetch_runs()
 
-    # Show HITL dialog if interrupted
     if hitl_event:
         run_state["hitl_event"] = hitl_event
         _hitl_dialog(hitl_event, real_run_id)
 
-    # After completion, switch to view mode and rerun automatically so user sees final report & PDF instantly
     if completed:
         st.session_state.mode = "view"
         st.session_state.active_run_id = real_run_id
@@ -1025,11 +1041,7 @@ def _render_run_viewer(run_id: str, runs: list[dict]):
         unsafe_allow_html=True,
     )
 
-    status_str = (
-        "Research Complete! PDF Report Generated."
-        if status == "completed"
-        else f"Run Status: {status.title()}"
-    )
+    status_str = "Research complete" if status == "completed" else f"Run Status: {status.title()}"
     elapsed_frozen = local_state.get("elapsed_frozen") if local_state else None
     st.markdown(
         _render_status_bar(
@@ -1043,7 +1055,7 @@ def _render_run_viewer(run_id: str, runs: list[dict]):
 
     # Render thought log at top if present
     if local_state and local_state.get("thought_log"):
-        st.markdown("### 🧠 Full Agent Chain & Thought Process Trace")
+        st.markdown("### 🧠 Execution Trace")
         st.markdown(
             '<div class="thought-log">' + "".join(local_state["thought_log"]) + "</div>",
             unsafe_allow_html=True,
@@ -1250,13 +1262,12 @@ def _resume_research_stream(run_id: str):
         run_state["start_time"] = time.perf_counter()
 
     status_ph = st.empty()
-    status_text = "Resuming research pipeline..."
     status_ph.markdown(
-        _render_status_bar(status_text, run_state["start_time"]),
+        _render_status_bar("Resuming research pipeline...", run_state["start_time"]),
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 🧠 Full Agent Chain & Thought Process Trace")
+    st.markdown("### 🧠 Execution Trace")
     log_ph = st.empty()
     if run_state["thought_log"]:
         log_ph.markdown(
@@ -1271,100 +1282,17 @@ def _resume_research_stream(run_id: str):
     st.markdown("### 📊 Live Execution Metrics")
     metrics_ph = st.empty()
 
-    completed = False
-
     try:
-        with (
-            httpx.Client(timeout=httpx.Timeout(600.0, connect=10.0)) as client,
-            client.stream(
-                "POST",
-                f"{AGENT_API_URL}/research/approve",
-                json={"thread_id": run_id, "approved": True},
-            ) as response,
-        ):
-            for line in response.iter_lines():
-                event = _parse_sse_line(line)
-                if event is None:
-                    continue
-
-                etype = event.get("type", "")
-
-                card = _format_thought_card(event)
-                if card:
-                    run_state["thought_log"].append(card)
-                    log_ph.markdown(
-                        '<div class="thought-log">' + "".join(run_state["thought_log"]) + "</div>",
-                        unsafe_allow_html=True,
-                    )
-
-                # Accumulate tokens silently for fallback only
-                if etype == "token":
-                    content = event.get("content", "")
-                    run_state["accumulated_report"] += content
-                    run_state["token_count"] += max(1, int(len(content) * _AVG_TOKENS_PER_CHAR))
-
-                if etype == "node_start":
-                    run_state["node_count"] += 1
-                    node = event.get("node", "Agent")
-                    label = _NODE_LABELS.get(node, node)
-                    desc = _NODE_DESCRIPTIONS.get(node, "Processing step...")
-                    status_text = f"{label} — {desc}"
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast(f"🔄 {label} started", icon="🔄")
-                elif etype == "tool_call":
-                    run_state["tool_count"] += 1
-                    tool = event.get("tool", "tool")
-                    status_text = f"Invoking {tool}..."
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                elif etype == "tool_result":
-                    run_state["source_count"] += event.get("count", 0)
-                    tool = event.get("tool", "tool")
-                    count = event.get("count", 0)
-                    status_text = f"Retrieved {count} results from {tool}"
-                    status_ph.markdown(
-                        _render_status_bar(status_text, run_state["start_time"]),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast(f"✅ {tool} returned results", icon="✅")
-                elif etype == "complete":
-                    run_state["status"] = "completed"
-                    completed = True
-                    elapsed_frozen = time.perf_counter() - (
-                        run_state["start_time"] or time.perf_counter()
-                    )
-                    run_state["elapsed_frozen"] = elapsed_frozen
-                    status_text = "Research Complete! PDF Report Generated."
-                    status_ph.markdown(
-                        _render_status_bar(
-                            status_text,
-                            run_state["start_time"],
-                            is_completed=True,
-                            elapsed_frozen=elapsed_frozen,
-                        ),
-                        unsafe_allow_html=True,
-                    )
-                    st.toast("🏁 Research completed!", icon="🎉")
-
-                est_cost = run_state["token_count"] * _OUTPUT_COST_PER_TOKEN
-                with metrics_ph.container():
-                    m1, m2, m3, m4, m5 = st.columns(5)
-                    with m1:
-                        metric_card("Status", run_state["status"].upper())
-                    with m2:
-                        metric_card("Nodes", str(run_state["node_count"]))
-                    with m3:
-                        metric_card("Tool Calls", str(run_state["tool_count"]))
-                    with m4:
-                        metric_card("Sources", str(run_state["source_count"]))
-                    with m5:
-                        metric_card("Est. Cost", f"${est_cost:.4f}")
-
+        _, _, completed = _consume_sse_stream(
+            "/research/approve",
+            {"thread_id": run_id, "approved": True},
+            run_state,
+            run_id,
+            status_ph,
+            log_ph,
+            metrics_ph,
+            show_status_column=True,
+        )
     except httpx.ConnectError:
         st.error(f"❌ Could not connect to the Agent API at `{AGENT_API_URL}`.")
         return
@@ -1372,14 +1300,12 @@ def _resume_research_stream(run_id: str):
         st.error(f"❌ Stream error: {type(e).__name__}: {str(e)[:300]}")
         return
 
-    # Check if report is ready on server even if complete SSE event was missed
     if not completed and _fetch_formatted_report(run_id):
         run_state["status"] = "completed"
         completed = True
 
     st.session_state.runs_cache = _fetch_runs()
 
-    # After completion, switch to view mode and rerun automatically so user sees final report & PDF instantly
     if completed:
         st.session_state.mode = "view"
         st.session_state.active_run_id = run_id

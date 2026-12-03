@@ -56,6 +56,24 @@ def should_continue(state: ResearchState) -> str:
     return "synthesize"
 
 
+def _next_metadata(
+    meta: RunMetadata | None,
+    state: ResearchState,
+    profile_name: str,
+    cb: TokenCostCallback | None = None,
+) -> RunMetadata:
+    base = (
+        meta.model_dump() if meta else {"run_id": state.get("run_id", ""), "profile": profile_name}
+    )
+    updated = RunMetadata(**base)
+    updated.iteration_count = (meta.iteration_count if meta else 0) + 1
+    if cb is not None:
+        updated.total_input_tokens += cb.total_input_tokens
+        updated.total_output_tokens += cb.total_output_tokens
+        updated.estimated_cost_usd += cb.total_cost_usd
+    return updated
+
+
 async def run(state: ResearchState) -> dict:
     all_findings = state.get("findings", [])
     meta = state.get("run_metadata")
@@ -83,19 +101,11 @@ async def run(state: ResearchState) -> dict:
             should_continue=False,
             reasoning="Max iterations or budget limit reached.",
         )
-        updated_meta = RunMetadata(
-            **(
-                meta.model_dump()
-                if meta
-                else {"run_id": state.get("run_id", ""), "profile": profile_name}
-            ),
-        )
-        updated_meta.iteration_count = iteration_count + 1
         return {
             "critique": short_circuit_critique,
-            "run_metadata": updated_meta,
+            "run_metadata": _next_metadata(meta, state, profile_name),
             "thought_log": [
-                "[Critic] Terminal iteration / budget / findings threshold reached — short-circuiting to SYNTHESIZE"
+                "[Critic] Max iterations or budget limit reached — short-circuiting to SYNTHESIZE"
             ],
         }
 
@@ -118,17 +128,12 @@ async def run(state: ResearchState) -> dict:
         timeout=settings.critic_timeout_seconds,
     )
 
-    # Allow continuation if coverage is incomplete and missing areas exist
-    # Only force synthesis if coverage is comprehensive (>=0.85) without critical missing areas,
-    # or if we have reached max iterations.
     if (critique.coverage_score >= 0.85 and not critique.missing_areas) or (
         iteration_count + 1 >= max_iters
     ):
         critique.should_continue = False
 
-    # Dynamic confidence-gated early termination:
-    # If high-confidence sources exist across domains and coverage is strong (>=0.70),
-    # terminate early to optimize latency and token spend.
+    # Terminate early when high-trust evidence and coverage are already strong.
     high_trust_count = sum(
         1
         for f in all_findings
@@ -138,22 +143,9 @@ async def run(state: ResearchState) -> dict:
     if high_trust_count >= 4 and critique.coverage_score >= 0.70:
         critique.should_continue = False
 
-    # Build a new RunMetadata with incremented iteration_count.
-    updated_meta = RunMetadata(
-        **(
-            meta.model_dump()
-            if meta
-            else {"run_id": state.get("run_id", ""), "profile": profile_name}
-        ),
-    )
-    updated_meta.iteration_count = iteration_count + 1
-    updated_meta.total_input_tokens += cb.total_input_tokens
-    updated_meta.total_output_tokens += cb.total_output_tokens
-    updated_meta.estimated_cost_usd += cb.total_cost_usd
-
     return {
         "critique": critique,
-        "run_metadata": updated_meta,
+        "run_metadata": _next_metadata(meta, state, profile_name, cb=cb),
         "thought_log": [
             f"[Critic] Coverage={critique.coverage_score:.2f} | "
             f"Recency={critique.recency_score:.2f} | "

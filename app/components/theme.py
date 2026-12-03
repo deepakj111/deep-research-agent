@@ -85,7 +85,6 @@ code, pre, [data-testid="stCode"] {
 }
 
 /* ─── Thought Log Container ─── */
-/* ─── Thought Log Container (Crisp White High-Contrast) ─── */
 .thought-log {
     background: #ffffff;
     border: 1px solid #d0d7de;
