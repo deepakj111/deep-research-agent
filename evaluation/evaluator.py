@@ -3,16 +3,14 @@ evaluation/evaluator.py
 
 LLM-as-judge evaluation pipeline for the DeepResearch Agent.
 
-Scoring model: Primary model (default: gpt-5) with structured output (temperature=0 for determinism).
-Five dimensions, each rated 0–5, then normalized to [0, 1].
+Scoring model: Configurable via settings.evaluator_model with structured output (temperature=0).
+Six dimensions, each rated 0–5, then normalized to [0, 1].
 
 Design choices:
-  • Lazy LLM instantiation — no import-time OpenAI client creation, which would
-    fail if OPENAI_API_KEY is not set (e.g. during unit test collection).
-  • evaluate_report() is the single public entry point; the benchmark runner
-    and API both call it.
-  • An optional DeepEval integration is provided for teams that want RAGAs-
-    style metrics; it degrades gracefully if deepeval is unconfigured.
+  • Lazy LLM instantiation — no import-time client creation, which would
+    fail if provider credentials are not set (e.g. during unit test collection).
+  • evaluate_report() is the primary async entry point; compute_grounding_rate()
+    provides deterministic citation grounding verification.
 """
 
 from __future__ import annotations
@@ -96,10 +94,38 @@ class EvalScores(BaseModel):
         }
 
 
+def compute_grounding_rate(report: ReportOutput) -> float:
+    """Compute the deterministic grounding rate of key findings against retrieved sources.
+
+    Returns:
+        float in [0.0, 1.0] representing the fraction of in-text citations that match
+        actually-retrieved sources by URL or title.
+    """
+    all_citations = [c for kf in report.key_findings for c in kf.citations]
+    if not all_citations:
+        return 1.0 if not report.key_findings else 0.0
+
+    retrieved_urls = {
+        s.source_url.strip().lower() for s in report.sources if getattr(s, "source_url", None)
+    }
+    retrieved_titles = {
+        s.title.strip().lower() for s in report.sources if getattr(s, "title", None)
+    }
+
+    grounded = 0
+    for citation in all_citations:
+        c_url = citation.source_url.strip().lower() if citation.source_url else ""
+        c_title = citation.title.strip().lower() if citation.title else ""
+        if (c_url and c_url in retrieved_urls) or (c_title and c_title in retrieved_titles):
+            grounded += 1
+
+    return round(grounded / len(all_citations), 4)
+
+
 # ──────────────────────────── Prompt ─────────────────────────────────────────
 
 _EVAL_RUBRIC = """\
-You are an expert research quality evaluator. Score the following report on five
+You are an expert research quality evaluator. Score the following report on six
 dimensions. Be strict — a 5 requires near-perfection. Output JSON only.
 
 ## Original Research Query
@@ -161,12 +187,19 @@ Output only a JSON object matching this schema — no prose outside the JSON:
 
 @functools.lru_cache(maxsize=1)
 def _get_eval_llm():
-    """Lazily construct the evaluation LLM to avoid import-time side effects."""
-    from langchain.chat_models import init_chat_model  # noqa: PLC0415
+    """Lazily construct the evaluation LLM to avoid import-time side effects.
 
+    Uses settings.evaluator_model (e.g. gemini-2.5-pro) which provides a stronger
+    evaluator judge than the generation model (gemini-2.5-flash).
+    """
     from config.settings import settings  # noqa: PLC0415
+    from utils.llm_factory import get_chat_model  # noqa: PLC0415
 
-    return init_chat_model(settings.default_model, temperature=0).with_structured_output(EvalScores)
+    return get_chat_model(
+        settings.evaluator_model,
+        model_provider=settings.evaluator_provider,
+        temperature=0.0,
+    ).with_structured_output(EvalScores)
 
 
 # ──────────────────────── Report Formatting Helpers ──────────────────────────
@@ -193,10 +226,6 @@ def _build_report_text(report: ReportOutput) -> str:
     if report.emerging_trends:
         parts.append("\n## Emerging Trends")
         parts.extend(f"- {t}" for t in report.emerging_trends)
-
-    if getattr(report, "recommended_next_steps", None):
-        parts.append("\n## Recommended Next Steps")
-        parts.extend(f"- {s}" for s in getattr(report, "recommended_next_steps", []))
 
     if report.model_disagreements:
         parts.append("\n## Model Disagreements")
@@ -228,7 +257,7 @@ async def evaluate_report(
     timeout_seconds: float = settings.evaluator_timeout_seconds,
 ) -> EvalScores:
     """
-    Evaluate a research report using the primary LLM (gpt-5) as the judge.
+    Evaluate a research report using the configured evaluator LLM (`settings.evaluator_model`).
 
     Args:
         query:           The original natural-language research query.

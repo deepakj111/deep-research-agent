@@ -73,6 +73,7 @@ class EvalScoreRecord:
     answer_relevancy: float
     source_coverage: float
     citation_accuracy: float
+    hallucination_check: float
     coherence: float
     normalized_average: float
     overall_notes: str
@@ -106,6 +107,9 @@ class ResearchTracer:
             self._conn.executescript(schema_path.read_text())
         else:
             self._conn.executescript(_INLINE_SCHEMA)
+        # Idempotent migration for existing SQLite databases missing hallucination_check
+        with suppress(Exception):
+            self._conn.execute("ALTER TABLE eval_scores ADD COLUMN hallucination_check REAL")
         self._conn.commit()
 
     def close(self) -> None:
@@ -210,9 +214,9 @@ class ResearchTracer:
         self._conn.execute(
             """INSERT INTO eval_scores
                (run_id, evaluated_at, faithfulness, answer_relevancy,
-                source_coverage, citation_accuracy, coherence,
-                normalized_average, overall_notes)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                source_coverage, citation_accuracy, hallucination_check,
+                coherence, normalized_average, overall_notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 record.run_id,
                 record.evaluated_at,
@@ -220,6 +224,7 @@ class ResearchTracer:
                 record.answer_relevancy,
                 record.source_coverage,
                 record.citation_accuracy,
+                record.hallucination_check,
                 record.coherence,
                 record.normalized_average,
                 record.overall_notes[:2000],
@@ -234,7 +239,12 @@ class ResearchTracer:
 
     # ── Public async API ──────────────────────────────────────────────────────
 
-    async def start_run(self, run_id: str, query: str, profile: str) -> None:
+    async def start_run(
+        self,
+        run_id: str,
+        query: str,
+        profile: str,
+    ) -> None:
         """Record that a new research run has started."""
         record = RunRecord(run_id=run_id, query=query, profile=profile)
         await self._safe(self._start_run_sync, record)
@@ -485,8 +495,8 @@ CREATE TABLE IF NOT EXISTS node_executions (
 CREATE TABLE IF NOT EXISTS eval_scores (
     id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
     evaluated_at TEXT NOT NULL, faithfulness REAL, answer_relevancy REAL,
-    source_coverage REAL, citation_accuracy REAL, coherence REAL,
-    normalized_average REAL, overall_notes TEXT
+    source_coverage REAL, citation_accuracy REAL, hallucination_check REAL,
+    coherence REAL, normalized_average REAL, overall_notes TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tc_run  ON tool_calls(run_id);
 CREATE INDEX IF NOT EXISTS idx_ne_run  ON node_executions(run_id);

@@ -4,7 +4,7 @@ name: Agent Quality Evaluation
 # NOT triggered on every push — benchmark queries cost real money.
 #
 # To run from the CLI:
-#   gh workflow run eval.yml -f profile=fast -f query_limit=3
+#   gh workflow run eval.yml -f profile=deep -f query_limit=3
 #
 # Required repository secrets:
 #   OPENAI_API_KEY, TAVILY_API_KEY,
@@ -17,9 +17,9 @@ on:
       profile:
         description: "Research profile"
         required: true
-        default: "fast"
+        default: "deep"
         type: choice
-        options: [fast, deep]
+        options: [deep]
       query_limit:
         description: "Number of benchmark queries (cost control)"
         required: false
@@ -80,7 +80,7 @@ jobs:
       - name: Run benchmark evaluation
         run: |
           uv run python evaluation/run_benchmark.py \
-            --profile "${{ github.event.inputs.profile || 'fast' }}" \
+            --profile "${{ github.event.inputs.profile || 'deep' }}" \
             --fail-below "${{ github.event.inputs.fail_below || '0.70' }}" \
             --queries "${{ github.event.inputs.query_limit || '3' }}"
         env:

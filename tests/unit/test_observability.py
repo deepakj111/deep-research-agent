@@ -233,6 +233,7 @@ class TestEvalScoreLogging:
                 answer_relevancy=4.0,
                 source_coverage=3.5,
                 citation_accuracy=4.2,
+                hallucination_check=4.6,
                 coherence=4.8,
                 normalized_average=0.84,
                 overall_notes="Good report with minor citation gaps.",

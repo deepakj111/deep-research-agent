@@ -10,7 +10,7 @@ This enables the GitHub Actions eval.yml to gate merges on report quality.
 
 Usage::
 
-    # Run 3 queries with fast profile (CI default)
+    # Run 3 queries with the deep profile
     uv run python evaluation/run_benchmark.py --queries 3
 
     # Full benchmark suite
@@ -20,11 +20,10 @@ Usage::
     uv run python evaluation/run_benchmark.py --query-id q01
 
 Architecture note:
-    The graph is compiled with interrupt_before=["planner"].  The benchmark
-    auto-approves all plans without human review.  This is intentional — the
-    benchmark measures output quality, not HITL UX.  Two ainvoke() calls are
-    required per query: one runs the classifier (stopping before planner), the
-    second resumes through the full pipeline.
+    The graph is compiled with interrupt_before=["supervisor"]. The benchmark
+    auto-approves all plans without human review. Two ainvoke() calls are
+    required per query: one runs classifier + planner (pausing before supervisor),
+    and the second resumes through supervisor → sub-agents → critic → synthesizer → writer.
 """
 
 from __future__ import annotations
@@ -76,8 +75,8 @@ def write_results_markdown(results: list[dict[str, Any]], profile: str) -> Path:
     lines = [
         f"# Benchmark Results — Profile: `{profile}`",
         f"\n*Generated: {time.strftime('%Y-%m-%d %H:%M:%S UTC')}*\n",
-        "| ID | Domain | Query | Faith. | Relev. | Coverage | Citation | Coh. | **Avg** | Latency | Cost | Status |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| ID | Domain | Query | Faith. | Relev. | Coverage | Citation | Halluc. | Coh. | **Avg** | Latency | Cost | Status |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
 
     for r in results:
@@ -90,6 +89,7 @@ def write_results_markdown(results: list[dict[str, Any]], profile: str) -> Path:
                 f"| {r['id']} | {r['domain']} | {query_short} | "
                 f"{s['faithfulness']:.1f} | {s['answer_relevancy']:.1f} | "
                 f"{s['source_coverage']:.1f} | {s['citation_accuracy']:.1f} | "
+                f"{s['hallucination_check']:.1f} | "
                 f"{s['coherence']:.1f} | **{avg:.2f}** | "
                 f"{r['latency_seconds']}s | ${r['cost_usd'] or 0:.3f} | {status} |"
             )
@@ -97,7 +97,7 @@ def write_results_markdown(results: list[dict[str, Any]], profile: str) -> Path:
             error_short = (r.get("error") or "unknown error")[:60]
             lines.append(
                 f"| {r['id']} | {r['domain']} | {query_short} | "
-                f"— | — | — | — | — | **ERR** | "
+                f"— | — | — | — | — | — | **ERR** | "
                 f"{r['latency_seconds']}s | — | ❌ `{error_short}` |"
             )
 
@@ -151,9 +151,9 @@ async def run_single_query(
     """
     Run the full agent pipeline on one benchmark query and evaluate the result.
 
-    Handles the two-phase invocation required by the HITL planner interrupt:
-      Phase 1: graph.ainvoke(initial_state) → classifier runs, stops before planner
-      Phase 2: graph.ainvoke(None)         → resumes, planner through writer runs
+    Handles the two-phase invocation required by the HITL supervisor interrupt:
+      Phase 1: graph.ainvoke(initial_state) → classifier + planner run, pauses before supervisor
+      Phase 2: graph.ainvoke(None)          → resumes supervisor through writer
     """
     # Import here to avoid circular imports at module load time
     from agent.graph import graph  # noqa: PLC0415
@@ -192,10 +192,10 @@ async def run_single_query(
             "thought_log": [],
         }
 
-        # Phase 1: run classifier, graph pauses before planner
+        # Phase 1: run classifier + planner, graph pauses before supervisor
         await graph.ainvoke(initial_state, config=thread_config)  # type: ignore[call-overload]
 
-        # Phase 2: auto-approve — resume through planner → supervisor → ... → writer
+        # Phase 2: auto-approve — resume through supervisor → sub-agents → ... → writer
         final_state = await graph.ainvoke(None, config=thread_config)
 
         result["latency_seconds"] = round(time.perf_counter() - start, 1)
@@ -226,6 +226,7 @@ async def run_single_query(
                 answer_relevancy=scores.answer_relevancy,
                 source_coverage=scores.source_coverage,
                 citation_accuracy=scores.citation_accuracy,
+                hallucination_check=scores.hallucination_check,
                 coherence=scores.coherence,
                 normalized_average=scores.normalized_average,
                 overall_notes=scores.overall_notes,
@@ -250,7 +251,7 @@ async def run_benchmark(
     Execute the full benchmark suite.
 
     Args:
-        profile:      Research profile ("fast" or "deep").
+        profile:      Research profile ("deep").
         fail_below:   Minimum acceptable normalized_average. CI fails if below this.
         query_limit:  Cap on number of queries (cost control for CI).
         query_id:     Run a single query by ID (for debugging).

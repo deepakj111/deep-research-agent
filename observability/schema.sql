@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS eval_scores (
     answer_relevancy   REAL,
     source_coverage    REAL,
     citation_accuracy  REAL,
+    hallucination_check REAL,
     coherence          REAL,
     normalized_average REAL,
     overall_notes      TEXT

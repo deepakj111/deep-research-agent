@@ -58,7 +58,6 @@ def sample_report() -> ReportOutput:
             ),
         ],
         emerging_trends=["Topological qubits gaining commercial traction"],
-        recommended_next_steps=["Monitor IBM's error correction roadmap"],
         sources=[
             Citation(
                 source_url="https://arxiv.org/abs/2501.00001",
@@ -191,7 +190,6 @@ class TestReportTextBuilders:
             executive_summary="Nothing here.",
             key_findings=[],
             emerging_trends=[],
-            recommended_next_steps=[],
             sources=[],
         )
         result = _build_source_list(empty_report)
@@ -205,7 +203,6 @@ class TestReportTextBuilders:
             executive_summary=long_summary,
             key_findings=[],
             emerging_trends=[],
-            recommended_next_steps=[],
         )
         text = _build_report_text(big_report)
         # evaluate_report caps at 12_000 chars — just verify _build_report_text
@@ -350,3 +347,55 @@ class TestTokenCostCallback:
             "total_output_tokens",
             "total_cost_usd",
         }
+
+
+class TestComputeGroundingRate:
+    def test_all_grounded(self, sample_report: ReportOutput) -> None:
+        from evaluation.evaluator import compute_grounding_rate
+
+        # Attach sample_report sources matching findings citations
+        sample_report.sources = [
+            Citation(
+                source_url="https://arxiv.org/abs/2501.00001",
+                title="Surface Code Breakthrough",
+                exact_snippet="logical error rate of 0.08%",
+                source_type="arxiv",
+                trust_score=0.85,
+            ),
+            Citation(
+                source_url="https://blog.google/technology/research/google-willow-quantum-chip/",
+                title="Google Willow Announcement",
+                exact_snippet="Willow chip demonstration",
+                source_type="web",
+                trust_score=0.70,
+            ),
+        ]
+        rate = compute_grounding_rate(sample_report)
+        assert rate == 1.0
+
+    def test_partial_grounded(self, sample_report: ReportOutput) -> None:
+        from evaluation.evaluator import compute_grounding_rate
+
+        # Only one citation grounded
+        sample_report.sources = [
+            Citation(
+                source_url="https://arxiv.org/abs/2501.00001",
+                title="Surface Code Breakthrough",
+                exact_snippet="logical error rate of 0.08%",
+                source_type="arxiv",
+                trust_score=0.85,
+            )
+        ]
+        rate = compute_grounding_rate(sample_report)
+        assert rate == 0.5
+
+    def test_empty_findings_returns_1(self) -> None:
+        from evaluation.evaluator import compute_grounding_rate
+
+        report = ReportOutput(
+            title="Empty",
+            executive_summary="Empty",
+            key_findings=[],
+            emerging_trends=[],
+        )
+        assert compute_grounding_rate(report) == 1.0
