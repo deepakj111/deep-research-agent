@@ -412,6 +412,50 @@ code, pre, [data-testid="stCode"] {
     letter-spacing: 0.04em;
 }
 
+/* ─── Markdown Comparison Tables & Visuals ─── */
+.stMarkdown table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.5rem 0;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 0.88rem;
+}
+.stMarkdown th {
+    background: rgba(30, 58, 138, 0.5) !important;
+    color: #e6edf3 !important;
+    padding: 10px 14px;
+    font-weight: 600;
+    text-align: left;
+    border-bottom: 2px solid rgba(0, 196, 159, 0.4);
+}
+.stMarkdown td {
+    padding: 9px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    color: #c9d1d9;
+    vertical-align: top;
+}
+.stMarkdown tr:nth-child(even) {
+    background: rgba(255, 255, 255, 0.02);
+}
+.stMarkdown tr:hover {
+    background: rgba(0, 196, 159, 0.05);
+}
+.stMarkdown img {
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    margin: 1rem 0;
+}
+.stMarkdown blockquote {
+    border-left: 4px solid var(--accent-teal);
+    background: rgba(0, 196, 159, 0.06);
+    padding: 0.8rem 1.2rem;
+    border-radius: 0 8px 8px 0;
+    margin: 1.2rem 0;
+}
+
 /* ─── History Run Card ─── */
 .run-card {
     background: var(--bg-glass);
@@ -581,6 +625,118 @@ div[role="dialog"] header button {
     color: #8250df;
     background: #f3e8ff;
 }
+
+/* ─── Interactive Citation Hovercards ─── */
+.citation-badge {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    background: rgba(88, 166, 255, 0.15);
+    color: #58a6ff;
+    border: 1px solid rgba(88, 166, 255, 0.35);
+    border-radius: 4px;
+    padding: 0.05rem 0.4rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    text-decoration: none;
+    margin: 0 2px;
+    transition: all 0.2s ease-in-out;
+}
+.citation-badge:hover {
+    background: rgba(88, 166, 255, 0.3);
+    border-color: #58a6ff;
+    box-shadow: 0 0 8px rgba(88, 166, 255, 0.4);
+}
+.citation-tooltip {
+    visibility: hidden;
+    position: absolute;
+    bottom: 130%;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 290px;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 0.65rem 0.8rem;
+    color: #e6edf3;
+    font-size: 0.74rem;
+    line-height: 1.35;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.65);
+    z-index: 9999;
+    opacity: 0;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+    pointer-events: none;
+    text-align: left;
+}
+.citation-badge:hover .citation-tooltip {
+    visibility: visible;
+    opacity: 1;
+}
+.citation-tooltip .ct-title {
+    font-weight: 700;
+    color: #58a6ff;
+    margin-bottom: 3px;
+}
+.citation-tooltip .ct-type {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #21262d;
+    font-size: 0.68rem;
+    color: #8b949e;
+    margin-bottom: 4px;
+}
+.citation-tooltip .ct-snippet {
+    color: #c9d1d9;
+    font-size: 0.72rem;
+    max-height: 80px;
+    overflow: hidden;
+}
+
+/* ─── Node Execution Waterfall Timeline ─── */
+.waterfall-container {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 0.8rem 1rem;
+    margin: 0.6rem 0;
+}
+.waterfall-row {
+    display: flex;
+    align-items: center;
+    margin: 0.35rem 0;
+    font-size: 0.78rem;
+}
+.waterfall-label {
+    width: 140px;
+    font-weight: 600;
+    color: #c9d1d9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.waterfall-track {
+    flex-grow: 1;
+    background: #21262d;
+    height: 14px;
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+    margin: 0 0.8rem;
+}
+.waterfall-bar {
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s ease;
+}
+.waterfall-meta {
+    width: 90px;
+    text-align: right;
+    color: #8b949e;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.72rem;
+}
 </style>
 """
 
@@ -648,3 +804,70 @@ def format_ist(dt_input: str | datetime | float | int | None, fmt: str = "%I:%M:
         return dt.astimezone(_IST_TZ).strftime(fmt)
     except Exception:
         return str(dt_input)
+
+
+def citation_hovercard_html(
+    number: int,
+    title: str,
+    source_type: str,
+    url: str,
+    snippet: str = "",
+) -> str:
+    """Return an HTML anchor with an interactive hovercard preview."""
+    import html
+
+    safe_title = html.escape(title[:75] + "..." if len(title) > 75 else title)
+    safe_url = html.escape(url)
+    safe_type = html.escape(source_type.upper())
+    safe_snippet = html.escape(snippet[:180] + "..." if len(snippet) > 180 else snippet)
+
+    return (
+        f'<a href="{safe_url}" target="_blank" class="citation-badge">[{number}]'
+        f'<span class="citation-tooltip">'
+        f'<span class="ct-type">{safe_type}</span>'
+        f'<div class="ct-title">{safe_title}</div>'
+        f'<div class="ct-snippet">{safe_snippet}</div>'
+        f"</span></a>"
+    )
+
+
+def node_waterfall_html(executions: list[dict]) -> str:
+    """Render an interactive execution waterfall timeline for agent nodes."""
+    import html
+
+    if not executions:
+        return ""
+    max_latency = max((float(e.get("latency_ms") or 1.0) for e in executions), default=1.0) or 1.0
+    color_map = {
+        "classifier": "#8250df",
+        "planner": "#0969da",
+        "supervisor": "#1f883d",
+        "web_agent": "#00C49F",
+        "arxiv_agent": "#0088FE",
+        "github_agent": "#FF8042",
+        "critic": "#d29922",
+        "synthesizer": "#8B5CF6",
+        "writer": "#3FB950",
+    }
+    rows = []
+    for exc in executions:
+        node = str(exc.get("node_name", "node"))
+        safe_node = html.escape(node)
+        lat = float(exc.get("latency_ms") or 0.0)
+        pct = max(4.0, min(100.0, (lat / max_latency) * 100))
+        color = color_map.get(node, "#58a6ff")
+        rows.append(
+            f'<div class="waterfall-row">'
+            f'<div class="waterfall-label" title="{safe_node}">{safe_node}</div>'
+            f'<div class="waterfall-track">'
+            f'<div class="waterfall-bar" style="width: {pct:.1f}%; background: {color};"></div>'
+            f"</div>"
+            f'<div class="waterfall-meta">{lat:.0f}ms</div>'
+            f"</div>"
+        )
+    return (
+        '<div class="waterfall-container">'
+        '<div style="font-weight:700;font-size:0.85rem;color:#e6edf3;margin-bottom:0.5rem;">⏱ Node Execution Latency Waterfall</div>'
+        + "".join(rows)
+        + "</div>"
+    )

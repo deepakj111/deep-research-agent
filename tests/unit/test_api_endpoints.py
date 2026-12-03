@@ -43,7 +43,6 @@ def sample_report() -> ReportOutput:
             )
         ],
         emerging_trends=["Test trend"],
-        recommended_next_steps=["Test step"],
         sources=[
             Citation(
                 source_url="https://example.com/test",
@@ -170,7 +169,7 @@ class TestReportEndpoints:
                 assert response.headers["content-type"] == "application/pdf"
                 assert response.content[:5] == b"%PDF-"
             elif response.status_code == 501:
-                # WeasyPrint not installed — acceptable in CI
+                # fpdf2 not installed — acceptable in minimal CI
                 pass
         except Exception:
             pytest.skip("PDF generation unavailable in this environment")

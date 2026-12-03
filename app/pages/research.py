@@ -24,14 +24,25 @@ import contextlib
 import html
 import json
 import os
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
-import httpx
-import streamlit as st
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-from app.components.auth import require_auth
-from app.components.theme import format_ist, hero_header, inject_theme, metric_card
+import httpx  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from app.components.auth import require_auth  # noqa: E402
+from app.components.theme import (  # noqa: E402
+    format_ist,
+    hero_header,
+    inject_theme,
+    metric_card,
+)
 
 # ────────────────────────── Config ────────────────────────────────────────────
 
@@ -712,6 +723,20 @@ def _fetch_pdf_bytes(run_id: str) -> bytes | None:
     return None
 
 
+def _fetch_html_report(run_id: str) -> str | None:
+    """Fetch the interactive HTML report from the API."""
+    try:
+        resp = httpx.get(
+            f"{AGENT_API_URL}/research/report/{run_id}/html",
+            timeout=30.0,
+        )
+        if resp.status_code == 200:
+            return resp.text
+    except Exception:
+        pass
+    return None
+
+
 def _render_final_report(run_id: str, report_ph, run_state: dict) -> None:
     """Fetch and render the clean formatted report from the API."""
     md_content = _fetch_formatted_report(run_id)
@@ -724,22 +749,27 @@ def _render_final_report(run_id: str, report_ph, run_state: dict) -> None:
             report_ph.markdown(run_state["accumulated_report"])
 
 
-def _render_download_buttons(run_id: str, run_state: dict) -> None:
-    """Render the report download buttons after a completed run."""
-    report_md = run_state.get("final_report_md") or run_state.get("accumulated_report", "")
-    if not report_md:
+def _render_download_buttons(
+    run_id: str, run_state: dict | None = None, report_md: str = ""
+) -> None:
+    """Render report download buttons (PDF, HTML, Markdown)."""
+    resolved_md = report_md or (
+        (run_state.get("final_report_md") or run_state.get("accumulated_report", ""))
+        if run_state
+        else _fetch_formatted_report(run_id)
+    )
+    if not resolved_md:
         return
 
     st.markdown("---")
     st.markdown("### 📥 Download Report")
-    dl1, dl2 = st.columns(2)
+    dl1, dl2, dl3 = st.columns(3)
 
-    # Primary: PDF download
     with dl1:
         pdf_bytes = _fetch_pdf_bytes(run_id)
         if pdf_bytes:
             st.download_button(
-                "📄 Download PDF Report",
+                "📄 Download PDF",
                 data=pdf_bytes,
                 file_name=f"research_report_{run_id[:8]}.pdf",
                 mime="application/pdf",
@@ -751,14 +781,23 @@ def _render_download_buttons(run_id: str, run_state: dict) -> None:
                 "📄 PDF Unavailable",
                 disabled=True,
                 use_container_width=True,
-                help="PDF generation requires WeasyPrint to be installed.",
             )
 
-    # Secondary: Markdown download
     with dl2:
+        html_content = _fetch_html_report(run_id)
+        if html_content:
+            st.download_button(
+                "🌐 Download HTML",
+                data=html_content,
+                file_name=f"research_report_{run_id[:8]}.html",
+                mime="text/html",
+                use_container_width=True,
+            )
+
+    with dl3:
         st.download_button(
             "📝 Download Markdown",
-            data=report_md,
+            data=resolved_md,
             file_name=f"research_report_{run_id[:8]}.md",
             mime="text/markdown",
             use_container_width=True,
@@ -1037,6 +1076,25 @@ def _render_run_viewer(run_id: str, runs: list[dict]):
         md_content = _fetch_formatted_report(run_id)
 
         if md_content:
+            report_data = _fetch_report(run_id)
+            if report_data and report_data.get("sources"):
+                from app.components.theme import citation_hovercard_html
+
+                st.markdown("##### 🔗 Interactive Evidence Sources (Hover to Preview)")
+                source_badges = [
+                    citation_hovercard_html(
+                        number=idx,
+                        title=s.get("title", f"Source {idx}"),
+                        source_type=s.get("source_type", "web"),
+                        url=s.get("source_url", ""),
+                        snippet=s.get("exact_snippet", ""),
+                    )
+                    for idx, s in enumerate(report_data["sources"], 1)
+                ]
+                st.markdown(
+                    f'<div style="margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:6px;">{" ".join(source_badges)}</div>',
+                    unsafe_allow_html=True,
+                )
             st.markdown(md_content)
         else:
             # No formatted report — check if the run is paused or still running
@@ -1099,37 +1157,7 @@ def _render_run_viewer(run_id: str, runs: list[dict]):
                 )
 
     # Download section
-    st.markdown("---")
-    st.markdown("### 📥 Download Report")
-    dl1, dl2 = st.columns(2)
-    with dl1:
-        pdf_bytes = _fetch_pdf_bytes(run_id)
-        if pdf_bytes:
-            st.download_button(
-                "📄 Download PDF Report",
-                data=pdf_bytes,
-                file_name=f"research_report_{run_id[:8]}.pdf",
-                mime="application/pdf",
-                use_container_width=True,
-                type="primary",
-            )
-        else:
-            st.button(
-                "📄 PDF Unavailable",
-                disabled=True,
-                use_container_width=True,
-                help="PDF generation requires WeasyPrint.",
-            )
-    with dl2:
-        md_text = _fetch_formatted_report(run_id)
-        if md_text:
-            st.download_button(
-                "📝 Download Markdown",
-                data=md_text,
-                file_name=f"research_report_{run_id[:8]}.md",
-                mime="text/markdown",
-                use_container_width=True,
-            )
+    _render_download_buttons(run_id)
 
     # Observability expander
     with st.expander("📊 Observability Details (node timings, tool stats)", expanded=False):
@@ -1151,9 +1179,13 @@ def _render_run_viewer(run_id: str, runs: list[dict]):
                 metric_card("Iterations", str(summary.get("iteration_count", "—")))
 
             if node_timings:
+                from app.components.theme import node_waterfall_html
+
+                st.markdown(node_waterfall_html(node_timings), unsafe_allow_html=True)
+
                 import pandas as pd
 
-                st.markdown("**Node Timings**")
+                st.markdown("**Node Timings Table**")
                 st.dataframe(pd.DataFrame(node_timings), hide_index=True, use_container_width=True)
             if tool_stats:
                 import pandas as pd

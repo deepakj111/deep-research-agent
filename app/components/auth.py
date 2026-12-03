@@ -35,9 +35,11 @@ def _get_expected_credentials() -> tuple[str, str]:
 
     # 2. Check environment variables & settings
     if not username:
-        username = os.environ.get("DEMO_USERNAME") or getattr(settings, "demo_username", "admin")
+        username = str(
+            os.environ.get("DEMO_USERNAME") or getattr(settings, "demo_username", "admin")
+        )
     if not password:
-        password = (
+        password = str(
             os.environ.get("DEMO_PASSWORD")
             or os.environ.get("FRONTEND_PASSWORD")
             or getattr(settings, "demo_password", "")

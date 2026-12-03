@@ -11,10 +11,17 @@ discovers automatically via its multi-page app convention.
 
 from __future__ import annotations
 
-import streamlit as st
+import sys
+from pathlib import Path
 
-from app.components.auth import require_auth
-from app.components.theme import hero_header, inject_theme
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+import streamlit as st  # noqa: E402
+
+from app.components.auth import require_auth  # noqa: E402
+from app.components.theme import hero_header, inject_theme  # noqa: E402
 
 # ────────────────────────── Page Config ───────────────────────────────────────
 

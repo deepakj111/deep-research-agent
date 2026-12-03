@@ -9,6 +9,7 @@ Endpoints:
   GET   /research/report/{tid}     — Final report as JSON
   GET   /research/report/{tid}/pdf — Final report as downloadable PDF
   GET   /research/report/{tid}/markdown — Final report as downloadable Markdown
+  GET   /research/report/{tid}/html — Final report as styled HTML
   GET   /research/runs             — Recent run summaries
   GET   /research/runs/{run_id}    — Full observability detail for a run
   GET   /health                    — Health check
@@ -34,6 +35,7 @@ from slowapi.util import get_remote_address
 
 from agent import __version__
 from agent.graph import graph
+from agent.nodes.planner import NUM_QUESTIONS
 from agent.state import RunMetadata
 from config.settings import settings
 from observability.tracer import get_tracer
@@ -439,7 +441,7 @@ async def stream_research(payload: ResearchRequest, request: Request, tracer=Dep
 
     # Register the run in the observability DB immediately
     with contextlib.suppress(Exception):
-        await tracer.start_run(run_id, payload.query, payload.profile)
+        await tracer.start_run(run_id=run_id, query=payload.query, profile=payload.profile)
 
     async def event_generator():
         run_start = time.perf_counter()
@@ -478,11 +480,7 @@ async def stream_research(payload: ResearchRequest, request: Request, tracer=Dep
                     difficulty = values.get("query_difficulty", "narrow")
                     sources = values.get("relevant_sources", ["web"])
                     subquestions = values.get("subquestions", [])
-                    n_questions = len(subquestions) or {
-                        "narrow": 3,
-                        "broad": 6,
-                        "ambiguous": 4,
-                    }.get(difficulty, 4)
+                    n_questions = len(subquestions) or NUM_QUESTIONS.get(difficulty, 3)
                     estimated_cost = estimate_cost(
                         settings.default_model, n_questions * 800, n_questions * 400
                     )
@@ -512,10 +510,10 @@ async def stream_research(payload: ResearchRequest, request: Request, tracer=Dep
 @app.post("/research/approve")
 async def approve_plan(request: ApproveRequest, tracer=Depends(get_tracer)):
     """
-    Resume a run that is paused at the HITL planner interrupt.
+    Resume a run paused at the HITL supervisor interrupt (`interrupt_before=["supervisor"]`).
 
-    If edited_subquestions is provided, those are injected directly into the
-    graph state (bypassing the planner LLM call entirely) before resuming.
+    If `edited_subquestions` is provided, those replace the planner's generated
+    sub-questions in graph state before resuming execution at `supervisor`.
     """
     thread_config: RunnableConfig = {"configurable": {"thread_id": request.thread_id}}
     state_snapshot = graph.get_state(thread_config)
@@ -624,7 +622,7 @@ async def get_report_pdf(thread_id: str):
     except ImportError as exc:
         raise HTTPException(
             status_code=501,
-            detail="PDF export requires WeasyPrint. Install with: pip install weasyprint",
+            detail="PDF export requires fpdf2. Install with: uv add fpdf2",
         ) from exc
     except Exception as exc:
         logger.exception("PDF generation failed for thread %s", thread_id)
@@ -650,12 +648,15 @@ async def get_report_markdown(thread_id: str):
 
 @app.get("/research/report/{thread_id}/html")
 async def get_report_html(thread_id: str):
-    """Return the final report as styled HTML."""
+    """Return the final report as styled HTML with interactive Mermaid diagrams."""
     report = _get_report_from_thread(thread_id)
     html_content = to_html(report)
     return Response(
         content=html_content.encode("utf-8"),
         media_type="text/html",
+        headers={
+            "Content-Disposition": f'attachment; filename="research_report_{thread_id[:8]}.html"'
+        },
     )
 
 
@@ -737,11 +738,18 @@ async def health_deep():
         "details": mcp_results,
     }
 
-    # 3. API key configuration
-    keys_configured = {
-        "OPENAI_API_KEY": bool(os.environ.get("OPENAI_API_KEY")),
+    # 3. Provider & API key configuration
+    keys_configured: dict[str, bool] = {
         "TAVILY_API_KEY": bool(os.environ.get("TAVILY_API_KEY")),
     }
+    if settings.default_provider == "google_vertexai":
+        keys_configured["GOOGLE_CLOUD_PROJECT"] = bool(
+            os.environ.get("GOOGLE_CLOUD_PROJECT") or settings.google_cloud_project
+        )
+    else:
+        keys_configured["OPENAI_API_KEY"] = bool(
+            os.environ.get("OPENAI_API_KEY") or settings.openai_api_key
+        )
     all_keys_set = all(keys_configured.values())
     checks["api_keys"] = {
         "status": "ok" if all_keys_set else "warning",

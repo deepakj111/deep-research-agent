@@ -14,14 +14,20 @@ All data is fetched from the FastAPI gateway's observability endpoints.
 from __future__ import annotations
 
 import os
+import sys
+from pathlib import Path
 
-import httpx
-import pandas as pd
-import plotly.express as px
-import streamlit as st
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-from app.components.auth import require_auth
-from app.components.theme import (
+import httpx  # noqa: E402
+import pandas as pd  # noqa: E402
+import plotly.express as px  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from app.components.auth import require_auth  # noqa: E402
+from app.components.theme import (  # noqa: E402
     COLORS,
     format_ist,
     hero_header,

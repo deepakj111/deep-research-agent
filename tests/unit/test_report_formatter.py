@@ -58,10 +58,6 @@ def sample_report() -> ReportOutput:
             "Topological qubits gaining traction",
             "LDPC codes outperforming surface codes in simulation",
         ],
-        recommended_next_steps=[
-            "Monitor IBM's next error correction milestone",
-            "Track topological qubit progress at Microsoft",
-        ],
         model_disagreements=[
             "GPT-5 and GPT-5-mini disagreed on timeline estimates for fault tolerance."
         ],
@@ -108,7 +104,6 @@ def minimal_report() -> ReportOutput:
         executive_summary="Brief summary.",
         key_findings=[],
         emerging_trends=[],
-        recommended_next_steps=[],
         model_disagreements=[],
         contradictions=[],
         sources=[],
@@ -131,13 +126,13 @@ class TestToMarkdown:
 
     def test_contains_key_findings(self, sample_report: ReportOutput):
         md = to_markdown(sample_report)
-        assert "## Key Findings & Strategic Takeaways" in md
+        assert "## Key Findings" in md
         assert "Surface codes" in md
         assert "Willow chip" in md
 
     def test_contains_emerging_trends(self, sample_report: ReportOutput):
         md = to_markdown(sample_report)
-        assert "## Emerging Trends & Market Outlook" in md
+        assert "## Emerging Trends" in md
         assert "Topological qubits" in md
 
     def test_contains_model_disagreements(self, sample_report: ReportOutput):
@@ -151,7 +146,7 @@ class TestToMarkdown:
 
     def test_contains_sources_bibliography(self, sample_report: ReportOutput):
         md = to_markdown(sample_report)
-        assert "## References & Key Sources" in md
+        assert "## References & Sources" in md
         assert "Surface Code Improvements" in md
         assert "https://arxiv.org/abs/2501.12345" in md
 
@@ -202,7 +197,7 @@ class TestExportToPdf:
             assert isinstance(pdf, bytes)
             assert len(pdf) > 0
         except ImportError:
-            pytest.skip("WeasyPrint not installed — skipping PDF test")
+            pytest.skip("fpdf2 not installed — skipping PDF test")
 
     def test_pdf_starts_with_header(self, sample_report: ReportOutput):
         try:
@@ -210,11 +205,81 @@ class TestExportToPdf:
             # PDF files start with %PDF
             assert pdf[:5] == b"%PDF-"
         except ImportError:
-            pytest.skip("WeasyPrint not installed — skipping PDF test")
+            pytest.skip("fpdf2 not installed — skipping PDF test")
 
     def test_minimal_report_pdf(self, minimal_report: ReportOutput):
         try:
             pdf = export_to_pdf(minimal_report)
             assert pdf[:5] == b"%PDF-"
         except ImportError:
-            pytest.skip("WeasyPrint not installed — skipping PDF test")
+            pytest.skip("fpdf2 not installed — skipping PDF test")
+
+    def test_pdf_renders_tables_and_callouts(self):
+        report = ReportOutput(
+            title="Reasoning LLMs Benchmark 2025",
+            executive_summary="Executive summary on reasoning models.",
+            detailed_analysis=(
+                "### 1. Architectural Comparison\n\n"
+                "| Model | Architecture | Benchmark Score | License |\n"
+                "| :--- | :--- | :--- | :--- |\n"
+                "| DeepSeek-R1 | MoE (671B / 37B active) | 79.8% | MIT |\n"
+                "| OpenAI o1 | Dense Reasoning | 83.3% | Proprietary |\n\n"
+                "💡 **Core Insight:** RL-driven test-time compute is converging rapidly.\n\n"
+                "```mermaid\n"
+                "graph TD\n"
+                "  A[Prompt] --> B[CoT Reasoning]\n"
+                "  B --> C[Final Answer]\n"
+                "```\n"
+            ),
+            key_findings=[
+                Finding(
+                    claim="Test-time compute scaling yields superior accuracy",
+                    citations=[
+                        Citation(
+                            source_url="https://arxiv.org/abs/2501.99999",
+                            title="Reasoning Models",
+                            exact_snippet="snippet",
+                            source_type="arxiv",
+                            trust_score=0.9,
+                        )
+                    ],
+                    confidence="high",
+                )
+            ],
+            emerging_trends=["Distillation to smaller models"],
+            sources=[],
+            version=1,
+        )
+        pdf = export_to_pdf(report)
+        assert isinstance(pdf, bytes)
+        assert pdf[:5] == b"%PDF-"
+        assert len(pdf) > 2000
+
+    def test_html_renders_mermaid_block(self):
+        report = ReportOutput(
+            title="Mermaid Test",
+            executive_summary="Summary",
+            detailed_analysis=("```mermaid\ngraph TD\n  A --> B\n```\n"),
+            key_findings=[],
+            emerging_trends=[],
+            sources=[],
+            version=1,
+        )
+        html = to_html(report)
+        assert 'class="mermaid"' in html
+        assert "mermaid.initialize" in html
+
+    def test_html_renders_table(self):
+        report = ReportOutput(
+            title="Table Test",
+            executive_summary="Summary",
+            detailed_analysis=("| Model | Score |\n|---|---|\n| DeepSeek | 95 |\n"),
+            key_findings=[],
+            emerging_trends=[],
+            sources=[],
+            version=1,
+        )
+        html = to_html(report)
+        assert "<table>" in html
+        assert "<th>Model</th>" in html
+        assert "<td>DeepSeek</td>" in html
