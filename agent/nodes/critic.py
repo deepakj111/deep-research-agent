@@ -4,11 +4,11 @@ import functools
 from pathlib import Path
 
 import yaml
-from langchain.chat_models import init_chat_model
 
 from agent.state import CritiqueOutput, ResearchState, RunMetadata
 from config.settings import settings
 from utils.callbacks import TokenCostCallback
+from utils.llm_factory import get_chat_model
 
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -20,7 +20,7 @@ CRITIC_PROMPT = _prompts["evaluation_prompt"]
 
 @functools.lru_cache(maxsize=1)
 def _get_llm():
-    return init_chat_model(
+    return get_chat_model(
         settings.default_model, temperature=settings.critic_temperature
     ).with_structured_output(CritiqueOutput)
 
@@ -70,17 +70,9 @@ async def run(state: ResearchState) -> dict:
     except Exception:
         max_iters = settings.max_iterations
 
-    total_results = (
-        sum(len(f.web_results) for f in all_findings)
-        + sum(len(f.papers) for f in all_findings)
-        + sum(len(f.repos) for f in all_findings)
-    )
-
-    # Short-circuit LLM call on terminal iteration, sufficient results count, or budget limit
-    if (
-        iteration_count + 1 >= max_iters
-        or total_results >= 10
-        or (meta and meta.estimated_cost_usd >= settings.max_cost_per_run_usd)
+    # Short-circuit LLM call on terminal iteration or budget limit
+    if iteration_count + 1 >= max_iters or (
+        meta and meta.estimated_cost_usd >= settings.max_cost_per_run_usd
     ):
         short_circuit_critique = CritiqueOutput(
             coverage_score=1.0,
@@ -89,7 +81,7 @@ async def run(state: ResearchState) -> dict:
             source_diversity_score=1.0,
             missing_areas=[],
             should_continue=False,
-            reasoning="Max iterations, sufficient findings count, or budget limit reached.",
+            reasoning="Max iterations or budget limit reached.",
         )
         updated_meta = RunMetadata(
             **(
@@ -126,8 +118,24 @@ async def run(state: ResearchState) -> dict:
         timeout=settings.critic_timeout_seconds,
     )
 
-    # Force synthesis if coverage score is high (>=0.75) or total results >= 6
-    if critique.coverage_score >= 0.75 or total_results >= 6:
+    # Allow continuation if coverage is incomplete and missing areas exist
+    # Only force synthesis if coverage is comprehensive (>=0.85) without critical missing areas,
+    # or if we have reached max iterations.
+    if (critique.coverage_score >= 0.85 and not critique.missing_areas) or (
+        iteration_count + 1 >= max_iters
+    ):
+        critique.should_continue = False
+
+    # Dynamic confidence-gated early termination:
+    # If high-confidence sources exist across domains and coverage is strong (>=0.70),
+    # terminate early to optimize latency and token spend.
+    high_trust_count = sum(
+        1
+        for f in all_findings
+        for s in (f.web_results + f.papers + f.repos)
+        if getattr(s, "trust_score", 0.0) >= 0.7 or getattr(s, "relevance_score", 0.0) >= 0.8
+    )
+    if high_trust_count >= 4 and critique.coverage_score >= 0.70:
         critique.should_continue = False
 
     # Build a new RunMetadata with incremented iteration_count.

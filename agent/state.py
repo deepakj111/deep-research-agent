@@ -93,7 +93,6 @@ class Finding(BaseModel):
     confidence: Literal["high", "medium", "low"]
 
 
-# Phase 2 — structured contradiction tracking
 class ContradictionRecord(BaseModel):
     claim_a: str
     claim_b: str
@@ -128,7 +127,7 @@ class RunMetadata(BaseModel):
     iteration_count: int = 0
 
 
-class ResearchState(TypedDict):
+class ResearchState(TypedDict, total=False):
     # Input
     query: str
     profile: str

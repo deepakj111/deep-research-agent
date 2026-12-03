@@ -1,8 +1,0 @@
-name: deep
-description: "Comprehensive research: 1-2 min"
-max_web_results: 6
-max_arxiv_papers: 4
-max_github_repos: 4
-max_iterations: 2
-synthesis_depth: comprehensive
-query_decomposition: breadth-first

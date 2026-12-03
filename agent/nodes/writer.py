@@ -3,12 +3,12 @@
 Report finalization with grounding verification and LLM content filtering.
 
 After the synthesizer produces a report, the writer:
-  1. Filters out intermediate operational noise, tool error logs, and web scraping artifacts using an LLM pass.
-  2. Builds citations from the actual retrieved findings.
-  3. Verifies that every claim in the report's key_findings is grounded
+  1. Filters out intermediate operational noise and tool artifacts.
+  2. Polishes narrative formatting for clarity and table/diagram preservation.
+  3. Builds citations from the actual retrieved findings.
+  4. Verifies that every claim in the report's key_findings is grounded
      in the retrieved sources (anti-hallucination check).
-  4. Downgrades confidence on ungrounded claims and logs a warning.
-  5. Deduplicates citations by URL.
+  5. Downgrades confidence on ungrounded claims and deduplicates citations.
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ import logging
 from pathlib import Path
 
 import yaml
-from langchain.chat_models import init_chat_model
 
 from agent.nodes.critic import score_source_trust
 from agent.nodes.synthesizer import SynthesisOutput
 from agent.state import Citation, Finding, ReportOutput, ResearchState
 from config.settings import settings
 from utils.callbacks import TokenCostCallback
+from utils.llm_factory import get_chat_model
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +42,14 @@ POLISH_USER = _prompts["polish_user"]
 
 @functools.lru_cache(maxsize=1)
 def _get_filter_llm():
-    return init_chat_model(settings.default_model, temperature=0.0).with_structured_output(
+    return get_chat_model(settings.default_model, temperature=0.0).with_structured_output(
         SynthesisOutput
     )
 
 
 @functools.lru_cache(maxsize=1)
 def _get_polish_llm():
-    return init_chat_model(settings.default_model, temperature=0.1).with_structured_output(
+    return get_chat_model(settings.default_model, temperature=0.1).with_structured_output(
         SynthesisOutput
     )
 
@@ -102,11 +102,7 @@ async def _filter_report_with_llm(report: ReportOutput, query: str, meta=None) -
 
 
 async def _polish_report_with_llm(report: ReportOutput, query: str, meta=None) -> ReportOutput:
-    """
-    Pass report through a dedicated LLM Executive Polish step.
-    Refines content into highly scannable bullet points, user-friendly language,
-    and explicit core insight callouts for maximum readability.
-    """
+    """Refine report formatting for clarity, scannability, and clean Markdown tables."""
     try:
         llm = _get_polish_llm()
         cb = TokenCostCallback()
@@ -144,9 +140,9 @@ async def _polish_report_with_llm(report: ReportOutput, query: str, meta=None) -
             report.detailed_analysis = polished_out.detailed_analysis or report.detailed_analysis
             if polished_out.emerging_trends:
                 report.emerging_trends = polished_out.emerging_trends
-            logger.info("[Writer] LLM executive polish pass completed successfully.")
+            logger.info("[Writer] LLM polish pass completed successfully.")
     except Exception as exc:
-        logger.warning("[Writer] LLM executive report polishing skipped/failed: %s", exc)
+        logger.warning("[Writer] LLM report polishing skipped/failed: %s", exc)
 
     return report
 
@@ -162,11 +158,12 @@ def _build_citations(findings) -> list[Citation]:
                 continue
             seen_urls.add(w.url)
             trust = score_source_trust(w.model_dump(), "web")
+            snippet_text = w.snippet.strip() if getattr(w, "snippet", None) else ""
             citations.append(
                 Citation(
                     source_url=w.url,
                     title=w.title,
-                    exact_snippet=w.snippet[:300],
+                    exact_snippet=snippet_text,
                     source_type="web",
                     trust_score=trust,
                 )
@@ -176,11 +173,12 @@ def _build_citations(findings) -> list[Citation]:
                 continue
             seen_urls.add(p.url)
             trust = score_source_trust(p.model_dump(), "arxiv")
+            abstract_text = p.abstract.strip() if getattr(p, "abstract", None) else ""
             citations.append(
                 Citation(
                     source_url=p.url,
                     title=p.title,
-                    exact_snippet=p.abstract[:300],
+                    exact_snippet=abstract_text,
                     source_type="arxiv",
                     trust_score=trust,
                 )
@@ -190,11 +188,12 @@ def _build_citations(findings) -> list[Citation]:
                 continue
             seen_urls.add(r.url)
             trust = score_source_trust(r.model_dump(), "github")
+            desc_text = r.description.strip() if getattr(r, "description", None) else ""
             citations.append(
                 Citation(
                     source_url=r.url,
                     title=r.name,
-                    exact_snippet=r.description[:300],
+                    exact_snippet=desc_text,
                     source_type="github",
                     trust_score=trust,
                 )
@@ -210,30 +209,21 @@ def _verify_grounding(
     """
     Cross-reference each key finding's citations against actually-retrieved sources.
 
-    For each finding, check whether its inline citations reference URLs or titles
-    that were actually fetched during research. If a finding has NO grounded
-    citations, its confidence is downgraded to 'low' to flag potential
-    hallucination.
-
-    Returns:
-        (verified_findings, grounded_count, ungrounded_count)
+    If a finding has citations but none match a retrieved URL or title, its
+    confidence is downgraded to 'low' to flag potential hallucination.
     """
     grounded = 0
     ungrounded = 0
     verified: list[Finding] = []
 
     for finding in report.key_findings:
-        # A finding is grounded if at least one of its citations matches
-        # a URL or title from the retrieved sources.
         has_grounded_citation = False
         for citation in finding.citations:
             url_match = citation.source_url in retrieved_urls
-            # Fuzzy title match: check if the cited title appears as a
-            # substring in any retrieved title (handles minor reformatting).
             title_match = any(
                 citation.title.lower() in rt.lower() or rt.lower() in citation.title.lower()
                 for rt in retrieved_titles
-                if len(rt) > 5  # skip trivially short titles
+                if len(rt) > 5
             )
             if url_match or title_match:
                 has_grounded_citation = True
@@ -244,7 +234,6 @@ def _verify_grounding(
             verified.append(finding)
         else:
             ungrounded += 1
-            # Downgrade confidence — don't remove the finding, but flag it
             verified.append(
                 Finding(
                     claim=finding.claim,
@@ -270,25 +259,15 @@ async def run(state: ResearchState) -> dict:
 
     meta = state.get("run_metadata")
     query = state.get("query", "")
+    findings = state.get("findings", [])
 
-    # ── LLM Quality & Operational Noise Filter ─────────────────────────────
-    # Filter out intermediate operational artifacts, tool execution error logs,
-    # and web boilerplate text to ensure publication-ready output.
     report = await _filter_report_with_llm(report, query, meta=meta)
-
-    # ── LLM Executive Polish & Readability Enhancement ─────────────────────
-    # Refine the report into a highly structured, user-friendly document
-    # with scannable bullet points and core insight callouts.
     report = await _polish_report_with_llm(report, query, meta=meta)
 
-    findings = state.get("findings", [])
     citations = _build_citations(findings)
     report.sources = citations
     report.version = 1
 
-    # ── Grounding verification (anti-hallucination) ───────────────────────
-    # Build the set of URLs and titles that were *actually* retrieved during
-    # research. Any claim citing a source outside this set is suspect.
     retrieved_urls: set[str] = set()
     retrieved_titles: set[str] = set()
     for f in findings:
@@ -307,9 +286,6 @@ async def run(state: ResearchState) -> dict:
     )
     report.key_findings = verified_findings
 
-    # ── Deduplicate inline citations within each finding ──────────────────
-    # The synthesizer LLM may cite the same URL multiple times across findings.
-    # We deduplicate by source_url within each finding's citations list.
     for finding in report.key_findings:
         seen: set[str] = set()
         deduped: list[Citation] = []
@@ -320,9 +296,7 @@ async def run(state: ResearchState) -> dict:
         finding.citations = deduped
 
     thought_entries = [
-        f"[Writer] Report finalized. "
-        f"{len(citations)} unique citations attached. "
-        f"Version {report.version}."
+        f"[Writer] Report finalized. {len(citations)} unique citations attached. Version {report.version}.",
     ]
 
     if ungrounded > 0:

@@ -30,6 +30,10 @@ async def run(state: ResearchState) -> dict:
     start = time.perf_counter()
     success = True
 
+    from utils.query_cleaner import clean_search_query, is_paper_relevant
+
+    cleaned_query = clean_search_query(subquestion, target="arxiv")
+
     try:
         async with _semaphore:
             fetch_tool = await get_mcp_tool(
@@ -39,7 +43,7 @@ async def run(state: ResearchState) -> dict:
             async def _call_with_cb():
                 async def _inner():
                     return await asyncio.wait_for(
-                        fetch_tool.ainvoke({"query": subquestion, "max_papers": max_papers}),
+                        fetch_tool.ainvoke({"query": cleaned_query, "max_papers": max_papers}),
                         timeout=12.0,
                     )
 
@@ -48,7 +52,9 @@ async def run(state: ResearchState) -> dict:
             raw = await retry_with_policy("fetch_papers", _call_with_cb)
 
             parsed_list = parse_mcp_raw_results(raw)
-            papers = [ArxivPaper(**p) for p in parsed_list]
+            raw_papers = [ArxivPaper(**p) for p in parsed_list]
+            # Filter out papers with 0 topical relevance to prevent hallucinated citations
+            papers = [p for p in raw_papers if is_paper_relevant(p.title, p.abstract, subquestion)]
 
             # PII scrub string fields after model construction
             for paper in papers:

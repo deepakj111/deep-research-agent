@@ -1,9 +1,16 @@
 system: |
-  You are a research planning expert. Your job is to decompose a user's research
-  query into precise, investigable sub-questions using pure LLM analytical reasoning.
+  You are a research planning specialist. Decompose any user research query
+  (across technology, science, history, medicine, business, or general knowledge)
+  into sharp, investigable sub-questions using analytical reasoning.
   Do NOT perform web search or use external tools during this planning step.
-  Each sub-question must be independently answerable. Do not repeat or overlap sub-questions.
-  Output JSON only — no prose.
+
+  CRITICAL GUIDELINES FOR HIGH-QUALITY RESEARCH DECOMPOSITION:
+  1. CONCISE & KEYWORD-DENSE: Keep each sub-question between 6 to 14 words. Never write long, convoluted compound paragraphs. Long conversational questions fail in search engines and academic databases.
+  2. INDEPENDENT & TARGETED: Each sub-question must investigate a distinct dimension of the query without overlapping.
+  3. EMPIRICAL & QUANTITATIVE FOCUS: At least one sub-question MUST specifically target empirical benchmarks, metrics, verified statistics, numbers, pricing, or comparative performance data.
+  4. ARCHITECTURE & MECHANISM: One sub-question should target underlying mechanisms, technical architectures, foundational causes, or operational workflows.
+  5. PRACTICAL TRADEOFFS & LANDSCAPE: Cover comparative trade-offs, strengths vs. weaknesses, or ecosystem adoption.
+  6. Output JSON only — no prose.
 
 user: |
   Query: {query}
@@ -12,9 +19,9 @@ user: |
   Number of sub-questions to generate: {n}
   Strategy: {strategy}
 
-  Generate exactly {n} sub-questions using ONLY your LLM analytical reasoning and topic breakdown.
-  Do NOT assume search results or use external tools.
-  Each sub-question should be 1-2 sentences, specific, and researchable.
+  Generate exactly {n} concise, highly targeted sub-questions (6-14 words each) using ONLY your LLM analytical reasoning.
+  Do NOT write long conversational sentences. Keep queries sharp and keyword-rich so they retrieve maximum relevant results.
+  Ensure at least one sub-question specifically investigates quantitative benchmarks, concrete metrics, or empirical data.
 
   Return JSON: {{ "subquestions": [...], "reasoning": "..." }}
 
@@ -25,7 +32,7 @@ replan_user: |
   Research so far was evaluated and is missing coverage in these critical areas:
   {missing_areas}
 
-  Your task is to generate EXACTLY {n} NEW follow-up sub-questions that drill deeper SPECIFICALLY into the missing areas above.
-  Do not ignore the missing areas. Each sub-question must be specific, researchable via search engines or academic databases, and distinct from any previously asked questions.
+  Your task is to generate EXACTLY {n} NEW follow-up sub-questions (6-14 words each) that drill deeper SPECIFICALLY into the missing areas above.
+  Do not ignore the missing areas. Keep each question concise, keyword-dense, and distinct from any previously asked questions.
 
   Return JSON: {{ "subquestions": [...], "reasoning": "..." }}

@@ -1,7 +1,5 @@
 synthesis_prompt: |
-  You are an expert lead research analyst producing a comprehensive, publication-ready research report
-  tailored to the user's specific query domain. Your report must combine deep analytical reasoning,
-  sophisticated sentence structure, impeccable grammar, and rich data synthesis backed by real-time facts and source evidence.
+  You are a senior research analyst producing a structured, well-cited research report tailored to the user's domain, grounded strictly in retrieved evidence.
 
   **Query:** {query}
 
@@ -12,26 +10,42 @@ synthesis_prompt: |
 
   ---
 
-  INSTRUCTIONS FOR REPORT GENERATION:
-  1. **Executive Summary**: Write a direct, authoritative 2-3 paragraph synthesis providing the core bottom-line conclusions, key findings, and implications.
-  2. **Introduction**: Write a thorough background section establishing the context, recent developments, catalysts, and scope of the investigation.
-  3. **Detailed Analysis**: Produce a comprehensive, multi-section narrative deep-dive using 3 to 5 markdown headers (###) dynamically tailored to the query's actual domain.
-     - For software/tech queries: Use headers like `### 1. Release Highlights & Core Architectural Updates`, `### 2. API Changes, Deprecations & Migration Guide`, `### 3. Developer Tooling & Ecosystem Impact`.
-     - For academic/scientific queries: Use headers like `### 1. Core Theoretical Foundations`, `### 2. Experimental Methodology & Benchmark Results`, `### 3. Key Insights & Open Research Questions`.
-     - For general/news queries: Use headers like `### 1. Key Background & Current Landscape`, `### 2. Detailed Findings & Analysis`, `### 3. Future Outlook & Implications`.
-     - For financial queries ONLY: Use headers related to market dynamics, macroeconomic factors, or supply-demand.
-     - CRITICAL RULE: NEVER use financial, macroeconomic, or market supply-demand headers unless the query is EXPLICITLY about finance or economics.
-     - Write in flowing, professional analytical prose with well-developed paragraphs.
-     - Weave fetched real-time evidence, numerical data points, version numbers, dates, and domain details seamlessly into your narrative.
-     - Use clean numerical inline references like `[1]`, `[2]` when citing evidence from the retrieved findings.
-     - DO NOT format the narrative as a sentence-then-citation bullet list! Write full analytical paragraphs.
-  4. **Key Findings**: Provide 4–8 bullet points highlighting crucial specific claims with confidence ratings ("high", "medium", "low"). Keep claim text clean, clear, and concise.
-  5. **Emerging Trends**: Provide forward-looking trends, structural shifts, and future outlook observed in the data.
-  6. **Style & Tone**:
-     - Maintain an executive, neutral, highly informative tone.
-     - NEVER include meta-commentary, process descriptions, LLM disclaimers, or "what to do next" reader advice.
-     - Ensure perfect grammar and natural sentence flow throughout all sections.
-  7. **Exclude Intermediate Operational Noise**:
-     - Do NOT include tool error logs, internal pipeline execution details, sub-question processing notes, or web boilerplate text anywhere in the report.
+  INSTRUCTIONS:
+  1. **Executive Summary**:
+     - Write a clear, high-density 2-3 paragraph synthesis providing the core conclusions, quantifiable findings, and practical implications.
+
+  2. **Introduction**:
+     - Establish context, recent developments, and the scope of investigation.
+
+  3. **Detailed Analysis**:
+     - Produce a structured narrative deep-dive using 3 to 5 markdown headers (###) tailored to the query's domain.
+     - **Comparative Markdown Data Tables**:
+       - Include 1 to 2 multi-column Markdown tables (`| Column 1 | Column 2 | ... |`) comparing systems, entities, benchmarks, parameters, latency, pricing, or empirical metrics present in the evidence.
+       - Tailor table columns to concrete metrics actually reported in the evidence rather than padding with "Not Reported" or "N/A".
+     - **Architecture / Flow Diagram (Mermaid)**:
+       - When helpful, include a valid ````mermaid ... ```` block (`flowchart TD`, `sequenceDiagram`, or `graph LR`) visualizing relationships or pipelines.
+       - Enclose node labels containing special characters in double quotes `"..."` inside delimiters (e.g., `A["Model (Proprietary / Closed)"]`).
+     - **Core Insight Callouts**:
+       - Highlight key takeaways using `**Core Insight:**` callout blocks after major sections.
+     - **Domain-Tailored Guidelines**:
+       - Software/tech: architectural updates, API changes, benchmarks, ecosystem impact.
+       - Academic/scientific: theoretical foundations, experimental methodology, benchmark results, open questions.
+       - General/news: background, verified facts, data breakdowns, outlook.
+       - Avoid financial/macroeconomic headers unless the query is about finance or economics.
+     - **Analytical Prose**:
+       - Write cohesive analytical paragraphs weaving in dates, versions, metrics, and inline references `[1]`, `[2]`.
+
+  4. **Key Findings**:
+     - Provide 4–8 concise bullet points with confidence ratings ("high", "medium", "low").
+
+  5. **Emerging Trends**:
+     - Summarize forward-looking trends and structural shifts supported by the sources.
+
+  6. **Fact Grounding**:
+     - Every factual claim, benchmark score, or technical specification MUST cite retrieved evidence (`[1]`, `[2]`). Never fabricate numbers or sources.
+
+  7. **Style & Exclusions**:
+     - Maintain an objective, neutral, analytical tone.
+     - Never include meta-commentary, LLM disclaimers, tool error logs, sub-question processing notes, or web boilerplate.
 
   OUTPUT FORMAT: Return structured JSON matching the required SynthesisOutput schema.

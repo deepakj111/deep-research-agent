@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import atexit
-import sqlite3
 import threading
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -35,7 +34,22 @@ from agent.state import ResearchState
 # threaded middleware or background tasks within a single worker process).
 _graph_lock = threading.Lock()
 _graph = None
-_checkpoint_conn: sqlite3.Connection | None = None
+
+_STATE_SERDE_MODULES: list[tuple[str, str]] = [
+    ("agent.state", name)
+    for name in (
+        "WebResult",
+        "ArxivPaper",
+        "GitHubRepo",
+        "ResearchFindings",
+        "CritiqueOutput",
+        "Citation",
+        "Finding",
+        "ContradictionRecord",
+        "ReportOutput",
+        "RunMetadata",
+    )
+]
 
 
 class HybridSqliteSaver(BaseCheckpointSaver):
@@ -50,12 +64,15 @@ class HybridSqliteSaver(BaseCheckpointSaver):
     async def _get_asaver(self):
         if self._asaver is None:
             import aiosqlite
+            from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
             from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+            serde = JsonPlusSerializer(allowed_msgpack_modules=_STATE_SERDE_MODULES)
 
             self._aconn = await aiosqlite.connect(self.db_path, check_same_thread=False)
             await self._aconn.execute("PRAGMA journal_mode=WAL")
             await self._aconn.execute("PRAGMA synchronous=NORMAL")
-            self._asaver = AsyncSqliteSaver(self._aconn)
+            self._asaver = AsyncSqliteSaver(self._aconn, serde=serde)
             await self._asaver.setup()
         return self._asaver
 
@@ -100,12 +117,15 @@ class HybridSqliteSaver(BaseCheckpointSaver):
         if self._sync_saver is None:
             import sqlite3
 
+            from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
             from langgraph.checkpoint.sqlite import SqliteSaver
+
+            serde = JsonPlusSerializer(allowed_msgpack_modules=_STATE_SERDE_MODULES)
 
             self._sync_conn = sqlite3.connect(self.db_path, check_same_thread=False)
             self._sync_conn.execute("PRAGMA journal_mode=WAL")
             self._sync_conn.execute("PRAGMA synchronous=NORMAL")
-            self._sync_saver = SqliteSaver(self._sync_conn)
+            self._sync_saver = SqliteSaver(self._sync_conn, serde=serde)
             self._sync_saver.setup()
         return self._sync_saver
 
@@ -144,7 +164,29 @@ class HybridSqliteSaver(BaseCheckpointSaver):
         if self._sync_conn:
             self._sync_conn.close()
             self._sync_conn = None
-        # Let async connection be garbage collected
+        # Async connection requires an event loop to close properly.
+        # Use aclose() when running in an async context.
+        if self._aconn:
+            try:
+                import asyncio
+
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    loop.create_task(self._aconn.close())
+                else:
+                    loop.run_until_complete(self._aconn.close())
+            except Exception:
+                pass  # Best-effort cleanup during process shutdown
+            self._aconn = None
+            self._asaver = None
+
+    async def aclose(self):
+        """Explicitly close the async SQLite connection."""
+        if self._aconn:
+            await self._aconn.close()
+            self._aconn = None
+            self._asaver = None
+        self.close()
 
 
 _hybrid_saver = None
@@ -200,7 +242,6 @@ def _build_graph():
     # SqliteSaver persists state across process restarts — required for HITL resume.
     # WAL mode enables concurrent readers without blocking writers, which is
     # essential when SSE streams read state while the graph is still writing.
-    # HybridSqliteSaver supports both sync and async state methods.
     _hybrid_saver = HybridSqliteSaver(".checkpoints.db")
 
     return workflow.compile(

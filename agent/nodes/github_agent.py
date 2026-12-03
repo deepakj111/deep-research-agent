@@ -30,6 +30,10 @@ async def run(state: ResearchState) -> dict:
     start = time.perf_counter()
     success = True
 
+    from utils.query_cleaner import clean_search_query
+
+    cleaned_query = clean_search_query(subquestion, target="github")
+
     try:
         async with _semaphore:
             search_tool = await get_mcp_tool(
@@ -39,7 +43,7 @@ async def run(state: ResearchState) -> dict:
             async def _call_with_cb():
                 async def _inner():
                     return await asyncio.wait_for(
-                        search_tool.ainvoke({"topic": subquestion, "max_repos": max_repos}),
+                        search_tool.ainvoke({"topic": cleaned_query, "max_repos": max_repos}),
                         timeout=12.0,
                     )
 

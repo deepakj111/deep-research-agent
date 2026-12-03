@@ -2,13 +2,13 @@ import asyncio
 import functools
 from typing import Literal
 
-from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 
 from agent.middleware.input_sanitizer import sanitize_query
 from agent.state import ResearchState
 from config.settings import settings
 from utils.callbacks import TokenCostCallback
+from utils.llm_factory import get_chat_model
 
 
 class ClassifierOutput(BaseModel):
@@ -19,37 +19,27 @@ class ClassifierOutput(BaseModel):
 
 @functools.lru_cache(maxsize=1)
 def _get_llm():
-    return init_chat_model(
+    return get_chat_model(
         settings.default_model, temperature=settings.classifier_temperature
     ).with_structured_output(ClassifierOutput)
 
 
-CLASSIFIER_PROMPT = """Classify this research query:
+CLASSIFIER_PROMPT = """Classify this research query across any subject (technology, science, history, finance, health, business, or general knowledge):
 
 Query: {query}
 
 1. Difficulty levels:
-- narrow: specific, well-defined topic (e.g. "silver investment", "current Bitcoin price")
-- broad: covers multiple domains or time periods (e.g. "history of AI regulation")
-- ambiguous: unclear intent, needs decomposition
+- broad: ALWAYS classify as broad if the query:
+  * Involves comparing multiple entities, models, products, systems, methods, or theories (e.g., "compare top ai models", "Claude vs GPT", "electric vs hybrid vehicles", "mRNA vs traditional vaccines")
+  * Asks for an overview, state-of-the-art landscape, historical evolution, or market analysis
+  * Requires multi-dimensional evaluation (e.g. performance benchmarks, economics/pricing, architecture, trade-offs)
+- narrow: ONLY for specific, single-entity fact inquiries or focused lookups (e.g., "What is the capital of Peru?", "How does an alternator work?", "What is the boiling point of ethanol?", "Current Bitcoin price")
+- ambiguous: Highly terse or unclear single-word queries lacking direction (e.g., "quantum", "cancer cures", "intelligence")
 
 2. Relevant sources — apply STRICT selection rules:
-
-- web: ALWAYS include for any query. Covers news, market data, financial analysis, product reviews, general research.
-
-- arxiv: ONLY select when the query is explicitly about scientific/academic research: physics papers, ML algorithms,
-  medical studies, academic theory. NEVER select for:
-  * Financial queries (investments, stocks, commodities, ETFs, funds, portfolios)
-  * Market analysis or economic queries
-  * Business, industry, or company research
-  * General technology questions that are not about academic ML/AI research
-  * News and current events
-  Examples of queries that should NOT use arxiv: "silver investment", "best ETFs 2025", "AI startups to watch",
-  "housing market trends", "how does GPT work", "cloud computing cost comparison"
-
-- github: ALWAYS select when the query involves software implementations, developer tools, open-source libraries, AI frameworks (e.g., LangGraph, LangChain, PyTorch, React, Next.js), APIs, release updates, or code.
-  Examples of queries that SHOULD use github: "langgraph latest updates", "fastapi release notes", "react 19 features", "open source LLM repos".
-  NEVER select for finance, market research, news, or non-software topics.
+- web: ALWAYS include for any query. Covers live web data, benchmark reports, news, company releases, market analysis, encyclopedic facts.
+- arxiv: ONLY select when the query is explicitly about academic scientific/mathematical/computer science literature (e.g., machine learning papers, physics, biotechnology research, theoretical mathematics). NEVER select for general product comparisons, finance, history, business, or everyday consumer topics.
+- github: ONLY select when the query explicitly involves developer codebases, open-source repositories, programming frameworks (e.g. LangChain, PyTorch, React), developer tools, or API implementation code. NEVER select for non-code topics, conceptual comparisons, business, or general research.
 
 Output JSON matching the schema."""
 

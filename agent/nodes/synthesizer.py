@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from langchain.chat_models import init_chat_model
 from pydantic import BaseModel, Field
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -13,6 +12,7 @@ from agent.state import ContradictionRecord, Finding, ReportOutput, ResearchStat
 from config.profiles import load_profile
 from config.settings import settings
 from utils.callbacks import TokenCostCallback
+from utils.llm_factory import get_chat_model
 
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -38,14 +38,14 @@ class SynthesisOutput(BaseModel):
 
 @functools.lru_cache(maxsize=1)
 def _get_primary():
-    return init_chat_model(
+    return get_chat_model(
         settings.default_model, temperature=settings.synthesis_temperature
     ).with_structured_output(SynthesisOutput)
 
 
 @functools.lru_cache(maxsize=1)
 def _get_secondary():
-    return init_chat_model(
+    return get_chat_model(
         settings.secondary_model, temperature=settings.synthesis_temperature
     ).with_structured_output(SynthesisOutput)  # type: ignore[call-arg]
 
@@ -63,7 +63,8 @@ def build_synthesis_context(findings: list[Any]) -> str:
                 if w.url in seen_urls:
                     continue
                 seen_urls.add(w.url)
-                web_lines.append(f"- [{source_idx}] [{w.title}]({w.url}): {w.snippet[:300]}")
+                snippet_text = w.snippet.strip() if getattr(w, "snippet", None) else ""
+                web_lines.append(f"- [{source_idx}] [{w.title}]({w.url}): {snippet_text}")
                 source_idx += 1
             if web_lines:
                 section.append("**Web Sources:**")
@@ -75,8 +76,9 @@ def build_synthesis_context(findings: list[Any]) -> str:
                 if p.url in seen_urls:
                     continue
                 seen_urls.add(p.url)
+                abstract_text = p.abstract.strip() if getattr(p, "abstract", None) else ""
                 paper_lines.append(
-                    f"- [{source_idx}] [{p.title}]({p.url}) ({p.published_date}): {p.abstract[:300]}"
+                    f"- [{source_idx}] [{p.title}]({p.url}) ({p.published_date}): {abstract_text}"
                 )
                 source_idx += 1
             if paper_lines:
@@ -89,9 +91,8 @@ def build_synthesis_context(findings: list[Any]) -> str:
                 if r.url in seen_urls:
                     continue
                 seen_urls.add(r.url)
-                repo_lines.append(
-                    f"- [{source_idx}] [{r.name}]({r.url}) ★{r.stars}: {r.description[:200]}"
-                )
+                desc_text = r.description.strip() if getattr(r, "description", None) else ""
+                repo_lines.append(f"- [{source_idx}] [{r.name}]({r.url}) ★{r.stars}: {desc_text}")
                 source_idx += 1
             if repo_lines:
                 section.append("**GitHub Repos:**")
@@ -160,11 +161,15 @@ async def run(state: ResearchState) -> dict:
             "thought_log": ["[Synthesizer] 0/2 models succeeded. Cannot produce report."],
         }
 
+    from utils.query_cleaner import sanitize_markdown_mermaids
+
+    sanitized_analysis = sanitize_markdown_mermaids(synth_output.detailed_analysis)
+
     final_report = ReportOutput(
         title=synth_output.title,
         executive_summary=synth_output.executive_summary,
         introduction=synth_output.introduction,
-        detailed_analysis=synth_output.detailed_analysis,
+        detailed_analysis=sanitized_analysis,
         key_findings=synth_output.key_findings,
         emerging_trends=synth_output.emerging_trends,
         model_disagreements=synth_output.model_disagreements,

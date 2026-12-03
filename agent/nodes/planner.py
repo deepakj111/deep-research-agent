@@ -3,7 +3,6 @@ import functools
 from pathlib import Path
 
 import yaml
-from langchain.chat_models import init_chat_model
 from pydantic import BaseModel
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -11,6 +10,7 @@ from agent.state import ResearchState
 from config.profiles import load_profile
 from config.settings import settings
 from utils.callbacks import TokenCostCallback
+from utils.llm_factory import get_chat_model
 
 _PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 
@@ -28,7 +28,7 @@ class PlanOutput(BaseModel):
 
 @functools.lru_cache(maxsize=1)
 def _get_planner_llm():
-    return init_chat_model(
+    return get_chat_model(
         settings.default_model, temperature=settings.planner_temperature
     ).with_structured_output(PlanOutput)
 

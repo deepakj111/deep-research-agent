@@ -26,7 +26,6 @@ async def test_classifier_node_runs():
     class FakeOutput(BaseModel):
         difficulty: str = "narrow"
         reasoning: str = "Specific query"
-        suggested_num_questions: int = 3
         relevant_sources: list[str] = ["web"]
 
     mock_llm = MagicMock()
