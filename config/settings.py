@@ -4,10 +4,15 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     # LLM & API Keys
     openai_api_key: str = ""
+    google_cloud_project: str = ""
+    google_cloud_location: str = "us-central1"
 
-    # Central Model Configuration (non-sensitive defaults defined in config)
+    # Central Model Configuration (provider-agnostic via utils.llm_factory)
+    default_provider: str = "openai"
     default_model: str = "gpt-5-mini"
     secondary_model: str = "gpt-5-mini"
+    evaluator_provider: str = "openai"
+    evaluator_model: str = "gpt-5-mini"
 
     # Per-node temperature overrides
     classifier_temperature: float = 0.0  # deterministic classification
@@ -30,9 +35,10 @@ class Settings(BaseSettings):
     langchain_tracing_v2: bool = True
     langchain_project: str = "deep-research-agent"
 
-    # Agent limits
+    # Agent limits & Safety
     max_iterations: int = 10
     max_cost_per_run_usd: float = 0.5
+    enable_pii_filtering: bool = True
 
     # Node LLM Timeouts (seconds)
     classifier_timeout_seconds: float = 60.0

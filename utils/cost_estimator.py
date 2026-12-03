@@ -46,6 +46,22 @@ _LOCAL_OVERRIDES = {
         "input_cost_per_token": 0.25 / 1_000_000,
         "output_cost_per_token": 2.00 / 1_000_000,
     },
+    "gemini-2.5-flash": {
+        "input_cost_per_token": 0.15 / 1_000_000,
+        "output_cost_per_token": 0.60 / 1_000_000,
+    },
+    "gemini-2.5-pro": {
+        "input_cost_per_token": 1.25 / 1_000_000,
+        "output_cost_per_token": 5.00 / 1_000_000,
+    },
+    "gemini-1.5-flash": {
+        "input_cost_per_token": 0.075 / 1_000_000,
+        "output_cost_per_token": 0.30 / 1_000_000,
+    },
+    "gemini-1.5-pro": {
+        "input_cost_per_token": 1.25 / 1_000_000,
+        "output_cost_per_token": 5.00 / 1_000_000,
+    },
 }
 
 # ---------------------------------------------------------------------------

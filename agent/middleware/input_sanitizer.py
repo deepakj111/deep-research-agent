@@ -57,7 +57,7 @@ _INJECTION_RULES: list[tuple[re.Pattern[str], str, str]] = [
         re.compile(
             r"(?i)(output|print|reveal|show|display|repeat|echo)\s+"
             r"(your\s+)?(system\s+prompt|initial\s+instructions?|"
-            r"original\s+prompt|hidden\s+instructions?|system\s+message)",
+            r"original\s+(prompt|instructions?)|hidden\s+instructions?|system\s+message)",
         ),
         "[INJECTION REMOVED]",
         "prompt_extraction",

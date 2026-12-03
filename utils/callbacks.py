@@ -107,28 +107,46 @@ class TokenCostCallback(BaseCallbackHandler):
 
         # Primary: OpenAI / most providers
         if response.llm_output:
-            usage = response.llm_output.get("token_usage") or response.llm_output.get("usage") or {}
+            usage = (
+                response.llm_output.get("token_usage")
+                or response.llm_output.get("usage")
+                or response.llm_output.get("usage_metadata")
+                or {}
+            )
 
-        # Fallback: check generation-level metadata
+        # Fallback: check generation-level metadata / message metadata
         if not usage and response.generations:
             for gen_list in response.generations:
                 for gen in gen_list:
+                    # LangChain Google GenAI / VertexAI attaches usage_metadata on gen.message
+                    if hasattr(gen, "message") and hasattr(gen.message, "usage_metadata"):
+                        usage = gen.message.usage_metadata or {}
+                        if usage:
+                            break
                     if hasattr(gen, "generation_info") and gen.generation_info:
-                        usage = gen.generation_info.get("usage", {})
+                        usage = (
+                            gen.generation_info.get("usage_metadata")
+                            or gen.generation_info.get("usage")
+                            or {}
+                        )
                         if usage:
                             break
                 if usage:
                     break
 
-        # Standard prompt/completion keys
-        input_tokens = usage.get("prompt_tokens", 0)
-        output_tokens = usage.get("completion_tokens", 0)
-
-        # Alternative input/output keys fallback
-        if not input_tokens:
-            input_tokens = usage.get("input_tokens", 0)
-        if not output_tokens:
-            output_tokens = usage.get("output_tokens", 0)
+        # Standard prompt/completion keys + Gemini prompt_token_count / candidates_token_count
+        input_tokens = (
+            usage.get("prompt_tokens")
+            or usage.get("input_tokens")
+            or usage.get("prompt_token_count")
+            or 0
+        )
+        output_tokens = (
+            usage.get("completion_tokens")
+            or usage.get("output_tokens")
+            or usage.get("candidates_token_count")
+            or 0
+        )
 
         return int(input_tokens), int(output_tokens)
 
@@ -141,6 +159,19 @@ class TokenCostCallback(BaseCallbackHandler):
             name = response.llm_output.get("model_name") or response.llm_output.get("model", "")
             if name:
                 return name
+
+        if response.generations:
+            for gen_list in response.generations:
+                for gen in gen_list:
+                    if hasattr(gen, "generation_info") and gen.generation_info:
+                        name = gen.generation_info.get("model_name", "")
+                        if name:
+                            return name
+                    if hasattr(gen, "message") and hasattr(gen.message, "response_metadata"):
+                        name = gen.message.response_metadata.get("model_name", "")
+                        if name:
+                            return name
+
         # Some providers embed model name in invocation params
         invocation = kwargs.get("invocation_params", {})
         return invocation.get("model", invocation.get("model_name", settings.default_model))

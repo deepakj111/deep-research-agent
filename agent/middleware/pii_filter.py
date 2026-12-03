@@ -80,6 +80,11 @@ def filter_pii(text: str) -> RedactionResult:
     Returns:
         RedactionResult with cleaned text and an audit trail of what was redacted.
     """
+    from config.settings import settings
+
+    if not getattr(settings, "enable_pii_filtering", True):
+        return RedactionResult(text=text, total_redactions=0, redaction_counts={})
+
     total = 0
     counts: dict[str, int] = {}
 
