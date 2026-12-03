@@ -1,8 +1,14 @@
 # DeepResearch Agent
 
-An autonomous deep research agent that accepts a natural-language query and produces a **structured, cited, multi-source research report** — drawing from **live web search**, **academic papers (arXiv)**, and **GitHub repositories** simultaneously.
+[![CI](https://github.com/deepakj111/deep-research-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/deepakj111/deep-research-agent/actions/workflows/ci.yml)
+[![Security](https://github.com/deepakj111/deep-research-agent/actions/workflows/security.yml/badge.svg)](https://github.com/deepakj111/deep-research-agent/actions/workflows/security.yml)
+[![Evaluation](https://github.com/deepakj111/deep-research-agent/actions/workflows/eval.yml/badge.svg)](https://github.com/deepakj111/deep-research-agent/actions/workflows/eval.yml)
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/release/python-3110/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Built with **LangGraph** for stateful agent orchestration, **Model Context Protocol (MCP)** for standardised tool integration, and a **multi-model synthesis** pipeline (GPT-5-mini) with automated contradiction detection.
+An autonomous deep research agent that accepts a natural-language query and produces a **structured, cited, multi-source research report** drawing from **live web search**, **academic papers (arXiv)**, and **GitHub repositories**.
+
+Built with **LangGraph** for stateful orchestration, **Model Context Protocol (MCP)** for tool microservices, and a **provider-agnostic LLM pipeline** (OpenAI or Google Vertex AI / Gemini) with automated fallback and citation grounding verification.
 
 ---
 
@@ -10,23 +16,22 @@ Built with **LangGraph** for stateful agent orchestration, **Model Context Proto
 
 | Feature | Description |
 |---|---|
-| **MCP Tool Servers** | Three custom `FastMCP` servers (Web Search, arXiv, GitHub) running as independent microservices over HTTP/SSE with JWT authentication and SQLite caching. |
-| **LangGraph Orchestration** | Stateful, resumable agent graph with `HybridSqliteSaver` checkpointing and Human-in-the-Loop (HITL) plan approval via `interrupt_before=["supervisor"]`. |
-| **Parallel Fan-Out** | Supervisor dispatches all sub-questions to all 3 agents concurrently using LangGraph's `Send` API — *N* questions × 3 agents = *3N* parallel tasks. |
-| **Multi-Model Synthesis** | Primary and secondary model synthesis (GPT-5-mini default), followed by an automated fallback and contradiction tracking step. |
-| **Critic Loop** | Quality-gated iteration: a critic node scores coverage, recency, depth, and source diversity, then decides whether to loop for more research or proceed to synthesis. |
-| **Budget Guard** | Graph-integrated kill switch enforcing hard limits on iteration count and estimated USD cost — prevents runaway API spend. |
-| **Per-Tool Retry Policies** | Configurable exponential/linear backoff per tool with graceful degradation: non-critical tools (arXiv, GitHub) degrade with notes; critical tools (web search) propagate failures. |
-| **PII Filtering** | Regex-based middleware scrubbing SSN, credit card, email, phone, and IP address patterns from all MCP tool outputs before they enter agent state. |
-| **Observability** | Custom async-safe SQLite tracer logging every tool call, node execution, token count, cost estimate, and evaluation score — independent of LangSmith. |
-| **LLM-as-Judge Evaluation** | Automated 5-dimension scoring (faithfulness, answer relevancy, source coverage, citation accuracy, coherence) with CI quality gates. |
-| **Full Docker Stack** | 5-service `docker-compose.yml`: 3 MCP servers → FastAPI agent API → Streamlit frontend, with health checks, memory limits, and non-root containers. |
+| **MCP Tool Servers** | Three independent `FastMCP` microservices (Web Search, arXiv, GitHub) over HTTP/SSE with JWT authentication and SQLite TTL caching. |
+| **LangGraph Orchestration** | Stateful, resumable `StateGraph` with `HybridSqliteSaver` WAL checkpointing and Human-in-the-Loop (HITL) plan review via `interrupt_before=["supervisor"]`. |
+| **Targeted Parallel Fan-Out** | Supervisor dispatches sub-questions to relevant source agents concurrently via LangGraph `Send`, with adaptive reallocation if a source yields zero results. |
+| **Provider-Agnostic Synthesis** | Supports OpenAI and Google Vertex AI / Gemini (`utils/llm_factory.py`), with primary synthesis and automatic fallback to a secondary model. |
+| **Critic & Budget Guard** | Quality-gated iteration loop with confidence-based early termination and hard graph-level limits on iterations and estimated USD spend. |
+| **Resilience Middleware** | Per-tool retry policies (exponential/linear backoff with graceful degradation for arXiv/GitHub) paired with async-safe circuit breakers. |
+| **Input & Output Guardrails** | Regex-based prompt injection sanitization on user queries, PII redaction on MCP tool outputs, and citation grounding verification in the writer node. |
+| **Observability** | Async-safe SQLite tracer (`ResearchTracer`) logging runs, tool calls, node latencies, token counts, estimated costs, and evaluation scores, plus optional LangSmith tracing. |
+| **LLM-as-Judge Evaluation** | Automated 6-dimension scoring (faithfulness, answer relevancy, source coverage, citation accuracy, hallucination check, coherence) with deterministic grounding rate checks. |
+| **Docker Compose Stack** | 5-service stack (3 MCP servers, FastAPI gateway, Streamlit UI) with health checks, memory limits, and non-root containers. |
 
 ---
 
 ## Architecture Overview
 
-```
+```text
                     ┌─────────────┐
                     │  Streamlit  │  ← SSE streaming UI
                     │  :8501      │
@@ -40,14 +45,37 @@ Built with **LangGraph** for stateful agent orchestration, **Model Context Proto
               ┌────────────┼────────────┐
               │            │            │
      ┌────────┴───┐ ┌──────┴──────┐ ┌──┴──────────┐
-     │ Web Search │ │   arXiv     │ │   GitHub     │
-     │ MCP :8001  │ │  MCP :8002  │ │  MCP :8003   │
-     │ (SQLite    │ │ (SQLite     │ │ (SQLite      │
-     │  cache)    │ │  cache)     │ │  cache)      │
-     └────────────┘ └─────────────┘ └──────────────┘
+     │ Web Search │ │   arXiv     │ │   GitHub    │
+     │ MCP :8001  │ │  MCP :8002  │ │  MCP :8003  │
+     │ (SQLite    │ │ (SQLite     │ │ (SQLite     │
+     │  cache)    │ │  cache)     │ │  cache)     │
+     └────────────┘ └─────────────┘ └─────────────┘
 ```
 
-> For a detailed architecture walkthrough, see **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+> See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for the full graph topology, state schema, and SSE event reference.
+
+---
+
+## Evaluation & Quality Gates
+
+The agent includes a 10-query multi-domain benchmark dataset (`evaluation/benchmark_queries.json`) evaluated across **6 LLM-as-judge dimensions** (0.0–5.0 each, normalized to `[0.0, 1.0]`):
+
+- **Faithfulness** — claims traceable to retrieved sources
+- **Answer Relevancy** — depth and alignment with the original query
+- **Source Coverage** — effective use of web, arXiv, and GitHub sources
+- **Citation Accuracy** — inline citations linked to fetched URLs
+- **Hallucination Check** — absence of fabricated claims or invented links
+- **Coherence** — logical structure and non-repetitive prose
+
+In addition, `compute_grounding_rate()` deterministically verifies the fraction of key-finding citations that match retrieved URLs or titles.
+
+```bash
+# Quick verification on 3 queries
+uv run python evaluation/run_benchmark.py --queries 3 --profile deep
+
+# Full 10-query benchmark suite with CI threshold
+uv run python evaluation/run_benchmark.py --profile deep --fail-below 0.75
+```
 
 ---
 
@@ -55,119 +83,67 @@ Built with **LangGraph** for stateful agent orchestration, **Model Context Proto
 
 ### Prerequisites
 
-- **Python 3.11** (exact match required)
-- **[uv](https://docs.astral.sh/uv/)** — fast Python package manager
-- **Docker Desktop** — for the containerised MCP servers
+- **Python 3.11**
+- **[uv](https://docs.astral.sh/uv/)**
+- **Docker** (for containerized MCP servers and full stack runs)
 
 ### Setup
 
 ```bash
-# Clone and install
 git clone https://github.com/deepakj111/deep-research-agent.git
 cd deep-research-agent
 uv sync --dev
 cp .env.example .env
 ```
 
-Edit `.env` with your API keys:
+Configure `.env` with your credentials:
 
-| Key | Purpose | Get it from |
+| Key | Purpose | Where to get it |
 |---|---|---|
-| `OPENAI_API_KEY` | Primary & Secondary LLMs (`gpt-5-mini` default) | [platform.openai.com](https://platform.openai.com/api-keys) |
-| `TAVILY_API_KEY` | Web search | [app.tavily.com](https://app.tavily.com) |
-| `GITHUB_TOKEN` | GitHub API | GitHub → Settings → Developer Settings → Tokens |
+| `OPENAI_API_KEY` | OpenAI provider (default `gpt-5-mini`) | [platform.openai.com](https://platform.openai.com/api-keys) |
+| `GOOGLE_CLOUD_PROJECT` | Optional: Google Vertex AI ADC (`gemini-2.5-flash` / `pro`) | Google Cloud Console |
+| `TAVILY_API_KEY` | Web search MCP server | [app.tavily.com](https://app.tavily.com) |
+| `GITHUB_TOKEN` | GitHub MCP server | GitHub Developer Settings |
 | `LANGCHAIN_API_KEY` | LangSmith tracing (optional) | [smith.langchain.com](https://smith.langchain.com) |
-| `MCP_JWT_SECRET` | MCP server authentication | Any random string, 32+ characters |
-| `FRONTEND_PASSWORD` | Streamlit login gate | Any password string |
+| `MCP_JWT_SECRET` | Shared HS256 secret for MCP auth | Random string (32+ chars) |
+| `DEMO_USERNAME` / `DEMO_PASSWORD` | Streamlit login credentials | Set local demo values |
 
-### Running
+### Common Commands
 
 ```bash
-# Production — full Docker stack (5 services)
-make run
-
-# Development — hot-reload with volume mounts
-make dev
-
-# Tests
-make test
-
-# Linting (ruff + mypy)
-make lint
-
-# Security audit (uv audit + bandit)
-make security
-
-# LLM-as-judge benchmark
-make benchmark
-
-# Docker image build verification
-make docker-test
+make run          # Start full 5-service Docker stack
+make dev          # Start with hot-reload volume mounts
+make test         # Run unit + integration tests with coverage
+make lint         # Run ruff check, ruff format --check, and mypy
+make security     # Run uv audit and bandit static analysis
+make benchmark    # Run LLM-as-judge benchmark suite
+make docker-test  # Build and health-check MCP containers
 ```
 
 ---
 
 ## Project Structure
 
-```
+```text
 deep-research-agent/
-├── agent/                        # LangGraph agent core
-│   ├── graph.py                  # StateGraph definition with HITL + budget guard
-│   ├── state.py                  # Pydantic models + TypedDict state
-│   ├── budget_guard.py           # Cost/iteration kill switch
-│   ├── circuit_breaker.py        # Circuit breaker (closed/open/half-open)
-│   ├── retry_policy.py           # Per-tool retry + backoff policies
-│   ├── middleware/
-│   │   └── pii_filter.py         # PII redaction (SSN, CC, email, phone, IP)
-│   ├── nodes/
-│   │   ├── classifier.py         # Query difficulty classification
-│   │   ├── planner.py            # HITL sub-question generation
-│   │   ├── supervisor.py         # Parallel fan-out via Send API
-│   │   ├── web_agent.py          # Web search sub-agent
-│   │   ├── arxiv_agent.py        # arXiv sub-agent
-│   │   ├── github_agent.py       # GitHub sub-agent
-│   │   ├── critic.py             # Quality evaluation + loop decision
-│   │   ├── synthesizer.py        # Primary synthesis with secondary fallback
-│   │   └── writer.py             # Citation builder + report finalisation
-│   └── prompts/                  # YAML prompt templates
-├── api/
-│   └── main.py                   # FastAPI gateway (SSE streaming, HITL)
-├── app/
-│   └── streamlit_app.py          # Streamlit frontend (Phase 5)
-├── mcp_servers/
-│   ├── web_search/               # Tavily-backed web search MCP
-│   ├── arxiv/                    # arXiv Atom XML parser MCP
-│   └── github/                   # GitHub REST API MCP
-├── config/
-│   ├── settings.py               # Pydantic Settings (env vars)
-│   ├── profiles.py               # Centralized YAML profile loader (cached)
-│   └── profiles/                 # fast.yaml / deep.yaml research profiles
-├── observability/
-│   ├── tracer.py                 # Async SQLite run tracer
-│   └── schema.sql                # Tracer schema
-├── evaluation/
-│   ├── evaluator.py              # LLM-as-judge (5 dimensions)
-│   ├── run_benchmark.py          # Benchmark runner with CI gate
-│   └── benchmark_queries.json    # 10-query evaluation dataset
-├── utils/
-│   ├── auth.py                   # JWT token generation for MCP server auth
-│   ├── callbacks.py              # LangChain token usage callback
-│   ├── cost_estimator.py         # Dynamic LLM pricing (LiteLLM community data)
-│   ├── logger.py                 # Centralized logging setup
-│   └── report_formatter.py       # ReportOutput → Markdown / HTML / PDF
-├── tests/
-│   ├── unit/                     # 138 unit tests
-│   └── integration/              # Full pipeline integration test
-├── .github/workflows/
-│   ├── ci.yml                    # Lint + Test + Docker build
-│   ├── eval.yml                  # Weekly LLM-as-judge benchmark
-│   ├── security.yml              # uv audit + bandit
-│   └── secrets-check.yml         # Gitleaks secret scanning
-├── docker-compose.yml            # Production 5-service stack
-├── docker-compose.dev.yml        # Dev overrides (hot-reload)
-├── Dockerfile                    # Agent API container
-├── Makefile                      # Build/test/deploy commands
-└── pyproject.toml                # uv project config
+├── agent/                  # LangGraph StateGraph, state models, resilience & middleware
+│   ├── graph.py            # StateGraph definition with HybridSqliteSaver + HITL interrupt
+│   ├── state.py            # Pydantic models + TypedDict ResearchState
+│   ├── budget_guard.py     # Iteration and USD cost guardrails
+│   ├── circuit_breaker.py  # Async-safe circuit breakers per tool
+│   ├── retry_policy.py     # Per-tool retry + graceful degradation policies
+│   ├── middleware/         # Prompt injection sanitizer + PII redaction filter
+│   ├── nodes/              # classifier, planner, supervisor, sub-agents, critic, synthesizer, writer
+│   └── prompts/            # YAML prompt templates
+├── api/main.py             # FastAPI gateway (SSE streaming, HITL approval, exports, health)
+├── app/                    # Streamlit multi-page UI (research runner + trace explorer)
+├── mcp_servers/            # Independent FastMCP SSE servers (web_search, arxiv, github)
+├── config/                 # Pydantic Settings + YAML profile loader
+├── observability/          # Async SQLite tracer + schema
+├── evaluation/             # 6-dimension LLM-as-judge evaluator + benchmark runner
+├── utils/                  # LLM factory, query cleaner, token callback, cost estimator, report formatter
+├── tests/                  # Unit and integration tests (network-free)
+└── docs/                   # Architecture, deployment, evaluation, safety, and ADR docs
 ```
 
 ---
@@ -176,43 +152,16 @@ deep-research-agent/
 
 | Document | Description |
 |---|---|
-| **[Architecture](docs/ARCHITECTURE.md)** | LangGraph workflow, MCP protocol, state management, multi-model synthesis |
-| **[Evaluation](docs/EVALUATION.md)** | LLM-as-judge pipeline, scoring rubric, benchmark dataset, CI integration |
-| **[Infrastructure](docs/INFRASTRUCTURE.md)** | Docker stack, retry policies, circuit breakers, PII filter, budget guard |
-
----
-
-## Development
-
-```bash
-# Install pre-commit hooks (once)
-uv run pre-commit install
-
-# Run all quality checks
-make lint
-
-# Run security audit
-make security
-
-# Run the full test suite
-make test
-```
-
-### Pre-Commit Hooks
-
-| Hook | Tool |
-|---|---|
-| Trailing whitespace, EOF fixes | built-in |
-| Merge conflict detection | built-in |
-| Private key detection | built-in |
-| Import sorting | isort |
-| Linting | ruff |
-| Formatting | ruff format |
-| Type checking | mypy |
-| Security analysis | bandit |
+| **[Architecture](docs/ARCHITECTURE.md)** | LangGraph workflow, MCP protocol, state management, and SSE API |
+| **[Evaluation](docs/EVALUATION.md)** | LLM-as-judge rubric, grounding verification, and benchmark runner |
+| **[Infrastructure](docs/INFRASTRUCTURE.md)** | Docker stack, retry policies, circuit breakers, PII filter, and budget guard |
+| **[Deployment](docs/DEPLOYMENT.md)** | Local `uv` setup, Docker Compose, and container deployment |
+| **[AI Safety](docs/SAFETY.md)** | Threat model, implemented defenses, and known residual risks |
+| **[Design Decisions](docs/DESIGN_DECISIONS.md)** | Architectural tradeoffs and rationale |
+| **[Contributing](CONTRIBUTING.md)** | Development setup, architectural invariants, and checks |
 
 ---
 
 ## License
 
-This project is developed as a portfolio demonstration of production-grade AI agent engineering.
+This project is licensed under the [MIT License](LICENSE).

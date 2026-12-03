@@ -48,7 +48,7 @@ Docker Compose dependency conditions enforce strict ordering:
 
 1. **MCP servers** start first (no dependencies)
 2. **Agent API** starts after all three MCP servers are healthy (`curl /health` returns 200)
-4. **Streamlit** starts after the agent API is healthy
+3. **Streamlit** starts after the agent API is healthy
 
 ---
 
@@ -241,10 +241,9 @@ Token costs are estimated dynamically using `utils/cost_estimator.py`, which rea
 
 The industry-standard approach for LLM cost estimation is [LiteLLM](https://github.com/BerriAI/litellm), which maintains a [community-curated pricing JSON](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) covering 2,600+ models across all major providers. However, adding `litellm` as a runtime dependency is impractical for this project because:
 
-1. **Aggressive version pinning**: litellm pins exact versions of core dependencies (`pydantic==2.12.5`, `python-dotenv==1.0.1`, `openai==2.24.0`) that conflict with our stack
-2. **Supply chain risk**: litellm v1.82.7/1.82.8 were compromised in a [March 2026 supply chain attack](https://snyk.io/blog/litellm-supply-chain-attack/)
-3. **Slow import**: `import litellm` makes a network call to fetch pricing data, causing hangs in CI/CD environments
-4. **Heavy transitive dependencies**: Adds 20+ transitive packages to the dependency tree
+1. **Aggressive version pinning**: litellm pins exact versions of core dependencies (`pydantic`, `openai`, `python-dotenv`) that can conflict with the LangGraph stack
+2. **Slow import**: `import litellm` can trigger network calls or slow startup in CI/CD environments
+3. **Heavy transitive dependencies**: Adds many transitive packages to the dependency tree just for a static pricing lookup
 
 **Our solution**: Fetch litellm's community pricing JSON directly from GitHub at runtime, cache it locally, and never `import litellm`. This gives us:
 

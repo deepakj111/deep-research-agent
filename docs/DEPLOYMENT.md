@@ -1,70 +1,64 @@
-# 🌐 Streamlit Community Cloud Deployment Guide
+# Deployment Guide
 
-This guide explains how to host the **DeepResearch Agent** on [Streamlit Community Cloud](https://share.streamlit.io/) directly from your GitHub repository, complete with username/password authentication for portfolio demonstrations.
-
----
-
-## 📋 Prerequisites
-
-1. A GitHub account with access to `deepakj111/deep-research-agent`.
-2. An OpenAI API key (`OPENAI_API_KEY`).
-3. (Optional) Tavily API key (`TAVILY_API_KEY`) and GitHub Personal Access Token (`GITHUB_TOKEN`).
+This guide covers running **DeepResearch Agent** locally, via Docker Compose, or as containers on a managed runtime.
 
 ---
 
-## 🚀 Step-by-Step Deployment
+## 1. Local Development (Without Docker)
 
-### Step 1: Sign in to Streamlit Community Cloud
-1. Go to [share.streamlit.io](https://share.streamlit.io/).
-2. Sign in with your GitHub account.
+Run the three MCP servers, the FastAPI backend, and the Streamlit UI in separate terminals:
 
-### Step 2: Create a New App
-1. Click **Create app** (or **New app**).
-2. Choose **Use existing repo**.
-3. Select your repository: `deepakj111/deep-research-agent`.
-4. Branch: `main`.
-5. Main file path: `app/streamlit_app.py`.
+```bash
+# Install dependencies
+uv sync --dev
+cp .env.example .env  # fill in API keys
 
----
+# Terminals 1–3: MCP tool servers
+cd mcp_servers/web_search && uv run python server.py
+cd mcp_servers/arxiv && uv run python server.py
+cd mcp_servers/github && uv run python server.py
 
-## 🔒 Step 3: Configure Authentication & API Secrets
+# Terminal 4: FastAPI agent gateway
+uv run uvicorn api.main:app --host 0.0.0.0 --port 8080 --reload
 
-1. Before clicking Deploy, expand **Advanced settings**.
-2. In the **Secrets** text area, paste the following configuration (replace with your desired credentials and keys):
-
-```toml
-# ── Demo Login Credentials ──
-DEMO_USERNAME = "admin"
-DEMO_PASSWORD = "your_custom_password_here"
-
-# ── API Keys ──
-OPENAI_API_KEY = "sk-proj-..."
-TAVILY_API_KEY = "tvly-..."
-GITHUB_TOKEN = "ghp_..."
+# Terminal 5: Streamlit frontend
+uv run streamlit run app/streamlit_app.py --server.port 8501
 ```
 
-3. Click **Save** and then click **Deploy!**
+---
+
+## 2. Docker Compose Stack (Recommended)
+
+`docker-compose.yml` orchestrates all 5 services with health checks, memory limits, and persistent SQLite bind mounts:
+
+```bash
+# Production build & run
+make run
+
+# Hot-reload development overrides
+make dev
+```
+
+Exposed services:
+- **Streamlit UI**: `http://localhost:8501`
+- **FastAPI Gateway**: `http://localhost:8080` (`/health`, `/health/deep`, `/docs`)
+- **MCP Servers**: Ports `8001` (web search), `8002` (arXiv), `8003` (GitHub)
+
+### Verify Service Health
+
+```bash
+curl -f http://localhost:8080/health
+curl -f http://localhost:8080/health/deep
+```
 
 ---
 
-## 👤 How the Demo Login Works
+## 3. Containerized Cloud Deployment
 
-- Upon opening your app URL (e.g. `https://deep-research-agent.streamlit.app`), users will see a **Portfolio Demo Access** login screen.
-- Only users entering the correct `DEMO_USERNAME` and `DEMO_PASSWORD` configured in Streamlit Cloud Secrets can access the app.
-- Authenticated users will see a **Log Out** button in the sidebar to return to the login gateway at any time.
+Because the API gateway, Streamlit frontend, and each MCP server ship with standalone `Dockerfile`s, you can deploy each service to any container platform (e.g. Google Cloud Run, Fly.io, ECS) by:
 
----
+1. Building and pushing the 5 images (`Dockerfile`, `app/Dockerfile`, `mcp_servers/*/Dockerfile`).
+2. Injecting environment variables via your platform's secret manager (`OPENAI_API_KEY` or `GOOGLE_CLOUD_PROJECT`, `TAVILY_API_KEY`, `GITHUB_TOKEN`, `MCP_JWT_SECRET`).
+3. Pointing `WEB_SEARCH_MCP_URL`, `ARXIV_MCP_URL`, `GITHUB_MCP_URL`, and `AGENT_API_URL` to the deployed service URLs.
 
-## 🛠️ Local Development & Testing
-
-To test the login locally:
-1. Set `DEMO_USERNAME` and `DEMO_PASSWORD` in your `.env` file:
-   ```env
-   DEMO_USERNAME=admin
-   DEMO_PASSWORD=demo123
-   ```
-2. Or create `.streamlit/secrets.toml` based on `.streamlit/secrets.toml.example`.
-3. Run the Streamlit app:
-   ```bash
-   streamlit run app/streamlit_app.py
-   ```
+> **Scaling note:** Checkpointing (`HybridSqliteSaver`) and observability (`ResearchTracer`) use local SQLite files in WAL mode, which is ideal for single-instance deployments. Horizontal multi-replica scaling of the agent API requires replacing SQLite with an external database backend.

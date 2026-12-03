@@ -64,8 +64,8 @@ The system follows a **microservices architecture** with clear separation of con
 | Layer | Technology |
 |---|---|
 | Agent orchestration | LangGraph `StateGraph` with `HybridSqliteSaver` checkpointing |
-| Primary LLM | OpenAI GPT-5-mini (`langchain-openai`) |
-| Secondary LLM | OpenAI GPT-5-mini (`langchain-openai`) |
+| Primary LLM | Configurable via `utils/llm_factory.py` (OpenAI `gpt-5-mini` or Google Vertex AI `gemini-2.5-flash`) |
+| Secondary LLM | Configurable fallback model (`settings.secondary_model`) |
 | Tool protocol | Model Context Protocol (MCP) via `FastMCP` over SSE |
 | API gateway | FastAPI with Server-Sent Events (SSE) |
 | Frontend | Streamlit |
@@ -136,8 +136,7 @@ The graph uses **conditional edges** after the critic node, mediated by the `che
 ### Classifier (`agent/nodes/classifier.py`)
 
 - **Model**: Configurable via `settings.default_model` (lazy-initialized)
-- **Purpose**: Classifies the query difficulty as `narrow`, `broad`, or `ambiguous`
-- **Output**: Sets `query_difficulty` in state, suggests number of sub-questions (3/4/6)
+- **Purpose**: Sanitizes the query and classifies difficulty as `narrow`, `broad`, or `ambiguous`, plus `relevant_sources` (`web`, `arxiv`, `github`)
 - **Design choice**: Uses structured output (`ClassifierOutput` Pydantic model) for deterministic parsing
 
 ### Planner (`agent/nodes/planner.py`)
@@ -153,16 +152,9 @@ The graph uses **conditional edges** after the critic node, mediated by the `che
 
 ### Supervisor (`agent/nodes/supervisor.py`)
 
-- **Purpose**: Parallel task dispatch using LangGraph's `Send` API
-- **Behaviour**: For *N* sub-questions, it creates *3N* `Send` objects (one per sub-question per agent: web, arXiv, GitHub)
+- **Purpose**: Targeted parallel task dispatch using LangGraph's `Send` API
+- **Behaviour**: Routes sub-questions to `web_agent`, `arxiv_agent`, and/or `github_agent` based on `relevant_sources` and whole-word keyword matching, with adaptive reallocation to web search on follow-up iterations if arXiv/GitHub yielded zero results previously
 - **Edge case**: If `subquestions` is empty, routes directly to the critic
-
-```python
-# Core fan-out logic
-for subquestion in subquestions:
-    for agent in ["web_agent", "arxiv_agent", "github_agent"]:
-        sends.append(Send(agent, {**state, "subquestions": [subquestion]}))
-```
 
 ### Sub-Agents (`web_agent.py`, `arxiv_agent.py`, `github_agent.py`)
 
@@ -192,13 +184,13 @@ retry_with_policy() → circuit_breaker.call() → MCP tool.ainvoke()
 
 - **Model Architecture**: Streamlined execution with primary model synthesis (`settings.default_model`) and automatic fallback to secondary model (`settings.secondary_model`) if primary fails.
 - **Performance**: Eliminates redundant multi-model latency while maintaining full structured report output (`ReportOutput`).
-- **Output**: `ReportOutput` with key findings, citations, executive summary, emerging trends, and next steps.
+- **Output**: `ReportOutput` with executive summary, introduction, detailed analysis, key findings, citations, emerging trends, and contradictions.
 
 ### Writer (`agent/nodes/writer.py`)
 
-- **Purpose**: Builds the citation list from all `ResearchFindings` and attaches it to the report
-- **Source trust**: Each citation's trust score is computed via the critic's `score_source_trust()` function
-- **Versioning**: Sets `report.version = 1` (placeholder for future report revision tracking)
+- **Purpose**: Filters operational noise, polishes formatting, builds the deduplicated citation list from `ResearchFindings`, and verifies citation grounding.
+- **Source trust**: Each citation's trust score is computed via `score_source_trust()`.
+- **Anti-hallucination**: Any key finding whose citations do not match a retrieved URL or title is downgraded to `confidence="low"`.
 
 ---
 
@@ -207,7 +199,7 @@ retry_with_policy() → circuit_breaker.call() → MCP tool.ainvoke()
 The agent state is a `TypedDict` defined in `agent/state.py`:
 
 ```python
-class ResearchState(TypedDict):
+class ResearchState(TypedDict, total=False):
     query: str  # Input
     profile: str  # "deep"
     run_id: str
@@ -230,20 +222,20 @@ class ResearchState(TypedDict):
 - **Pydantic models**: All data structures (`WebResult`, `ArxivPaper`, `GitHubRepo`, `ReportOutput`, etc.) are Pydantic `BaseModel` subclasses with field validation.
 - **`RunMetadata`**: Accumulates operational metrics (token counts, cost, iteration count) across the run's lifecycle.
 
-### Research Profiles
+### Research Profile
 
-Two profile configurations (`config/profiles/fast.yaml` and `deep.yaml`) control:
+The active profile (`config/profiles/deep.yaml`) controls retrieval limits and synthesis depth:
 
-| Parameter | Fast | Deep |
-|---|---|---|
-| `max_web_results` | 3 | 8 |
-| `max_arxiv_papers` | 2 | 5 |
-| `max_github_repos` | 3 | 5 |
-| `max_iterations` | 2 | 4 |
-| `synthesis_depth` | brief | comprehensive |
-| `query_decomposition` | breadth-first | depth-first |
+| Parameter | Value (`deep.yaml`) |
+|---|---|
+| `max_web_results` | 6 |
+| `max_arxiv_papers` | 4 |
+| `max_github_repos` | 4 |
+| `max_iterations` | 2 |
+| `synthesis_depth` | comprehensive |
+| `query_decomposition` | breadth-first |
 
-> **Note:** The LLM model is not per-profile — it is a global setting controlled by `settings.default_model` (default: `gpt-5-mini`) and `settings.secondary_model` (default: `gpt-5-mini`). Per-node temperatures (`classifier`: 0.0, `planner`: 0.2, `synthesis`: 0.3, `critic`: 0.0) fine-tune creativity versus determinism per node. A third query decomposition strategy, `hypothesis-driven`, is also implemented and can be used in custom profiles.
+> **Note:** The LLM model is controlled globally via `settings.default_model` and `settings.secondary_model`. Per-node temperatures (`classifier`: 0.0, `planner`: 0.2, `synthesis`: 0.3, `critic`: 0.0) balance determinism vs. synthesis quality. Additional decomposition strategies (`depth-first`, `hypothesis-driven`) are supported in `agent/nodes/planner.py`.
 
 ---
 
@@ -312,9 +304,9 @@ The synthesizer implements a **streamlined synthesis architecture with automated
                  └─────────────────────┘
 ```
 
-1. **Primary Generation**: The primary model (`settings.default_model`, e.g. `gpt-5-mini`) receives the synthesis prompt containing formatted findings from all sub-questions.
-2. **Automated Fallback**: If the primary model fails or times out (`settings.synthesis_timeout_seconds`), execution automatically falls back to the secondary model (`settings.secondary_model`, e.g. `gpt-5-mini`).
-3. **Structured Verification**: The result is validated against the `ReportOutput` schema (including executive summary, key findings with citations, emerging trends, and next steps).
+1. **Primary Generation**: The primary model (`settings.default_model`) receives the synthesis prompt containing formatted findings from all sub-questions.
+2. **Automated Fallback**: If the primary model fails or times out (`settings.synthesis_timeout_seconds`), execution automatically falls back to the secondary model (`settings.secondary_model`).
+3. **Structured Verification**: The result is validated against the `ReportOutput` schema (executive summary, introduction, detailed analysis, key findings with citations, emerging trends, and contradictions).
 
 ---
 
@@ -329,7 +321,7 @@ The tracer records four types of events:
 | `runs` | Run lifecycle | `run_id`, `query`, `status`, `total_cost_usd`, `final_score` |
 | `tool_calls` | MCP tool invocations | `tool_name`, `success`, `latency_ms`, `error_message` |
 | `node_executions` | LLM node calls | `model_name`, `input_tokens`, `output_tokens`, `estimated_cost_usd` |
-| `eval_scores` | LLM-as-judge results | `faithfulness`, `answer_relevancy`, `source_coverage`, `citation_accuracy`, `coherence` |
+| `eval_scores` | LLM-as-judge results | `faithfulness`, `answer_relevancy`, `source_coverage`, `citation_accuracy`, `hallucination_check`, `coherence` |
 
 Cost values in `node_executions` are computed dynamically via `utils/cost_estimator.py`, which reads per-token pricing from the LiteLLM community pricing database (see [Infrastructure → Cost Estimation](INFRASTRUCTURE.md#cost-estimation) for design details).
 
