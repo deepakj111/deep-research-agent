@@ -47,23 +47,6 @@ The DeepResearch Agent operates under a **defense-in-depth** model with three co
 | T9 | **Denial of service** | Flooding the API with research requests | External attacker | Service availability |
 | T10 | **Model output toxicity** | LLM generates harmful, biased, or offensive content in reports | LLM behavior | User safety, reputation |
 
-### Threat Severity Assessment
-
-```
-            High Impact
-                │
-     T2 ●      │      ● T4
-     T7 ●      │      ● T6
-                │
-  ─────────────┼─────────────── High Likelihood
-                │
-     T8 ●      │      ● T1
-     T10 ●     │      ● T5
-                │      ● T3
-                │      ● T9
-            Low Impact
-```
-
 ---
 
 ## Mitigation Matrix

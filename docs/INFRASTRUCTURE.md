@@ -177,7 +177,7 @@ MCP server authentication uses HS256 JWTs:
 
 ### Frontend Authentication
 
-The Streamlit frontend is protected by a password gate configured via the `FRONTEND_PASSWORD` environment variable. When set, users must enter the password before accessing the UI. This is implemented in `app/components/auth.py` and prevents unauthorized access during public deployment.
+The Streamlit UI includes a login gate (`app/components/auth.py`) configured via `DEMO_USERNAME` / `DEMO_PASSWORD` (with `FRONTEND_PASSWORD` and `st.secrets` also supported) to prevent unauthorized usage when hosted publicly.
 
 ### PII Filtering (`agent/middleware/pii_filter.py`)
 
@@ -235,41 +235,7 @@ workflow.add_conditional_edges(
 
 ### Cost Estimation
 
-Token costs are estimated dynamically using `utils/cost_estimator.py`, which reads pricing data from the **LiteLLM community-maintained pricing database** (2,600+ models).
-
-#### Design Choice: LiteLLM Pricing Without the LiteLLM Package
-
-The industry-standard approach for LLM cost estimation is [LiteLLM](https://github.com/BerriAI/litellm), which maintains a [community-curated pricing JSON](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json) covering 2,600+ models across all major providers. However, adding `litellm` as a runtime dependency is impractical for this project because:
-
-1. **Aggressive version pinning**: litellm pins exact versions of core dependencies (`pydantic`, `openai`, `python-dotenv`) that can conflict with the LangGraph stack
-2. **Slow import**: `import litellm` can trigger network calls or slow startup in CI/CD environments
-3. **Heavy transitive dependencies**: Adds many transitive packages to the dependency tree just for a static pricing lookup
-
-**Our solution**: Fetch litellm's community pricing JSON directly from GitHub at runtime, cache it locally, and never `import litellm`. This gives us:
-
-- ✅ Dynamic pricing for 2,600+ models (not a hardcoded dictionary)
-- ✅ Automatic refresh every 7 days with local disk caching
-- ✅ Zero additional runtime dependencies
-- ✅ Graceful offline fallback to conservative GPT-5 pricing
-- ✅ No security vulnerabilities from litellm's dependency tree
-
-#### How It Works
-
-```
-First call to estimate_cost()
-  │
-  ├─ In-process cache hit? → return immediately
-  │
-  ├─ Local disk cache fresh (< 7 days)? → load from ~/.cache/deep-research-agent/
-  │
-  ├─ Fetch from GitHub (10s timeout) → cache to disk
-  │
-  ├─ Stale disk cache exists? → use it (better than nothing)
-  │
-  └─ No data at all → conservative GPT-5 fallback ($1.25/$10.00 per 1M tokens)
-```
-
-Unknown models always fall back to GPT-5 pricing (conservative estimate — never underestimates cost).
+Token costs are estimated in `utils/cost_estimator.py` using local overrides for primary models (`gpt-5`, `gpt-5-mini`, `gemini-2.5-*`, `gemini-1.5-*`) backed by the [LiteLLM community pricing JSON](https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json). Fetching the JSON directly with `httpx` and caching it for 7 days at `$XDG_CACHE_HOME/deep-research-agent/model_prices.json` avoids pulling `litellm`'s heavy dependency tree and strict version pins while keeping pricing coverage across providers. Offline runs fall back to stale cache or conservative default rates (`$1.25 / $10.00` per 1M tokens).
 
 ### Token Usage Callback
 

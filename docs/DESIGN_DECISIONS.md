@@ -149,7 +149,7 @@ The hybrid approach initializes each backend lazily on first use and uses WAL mo
 
 A single decomposition strategy cannot serve all query types effectively. Breadth-first works well for "landscape of X" queries but produces shallow results for narrow technical questions. Depth-first produces deep results but misses breadth. Hypothesis-driven is ideal for comparative queries but adds unnecessary complexity for straightforward factual queries.
 
-The strategy is selected by the research profile (`config/profiles/`), not dynamically by the classifier, because the classifier's difficulty label (narrow/broad/ambiguous) maps poorly to decomposition strategy. A "broad" query may benefit from either breadth-first or hypothesis-driven depending on the domain.
+The strategy is selected by the research profile (`config/profiles/deep.yaml`), not dynamically by the classifier, because difficulty labels (`narrow`/`broad`/`ambiguous`) do not map cleanly to decomposition strategy.
 
 ### Tradeoffs Accepted
 
@@ -176,7 +176,7 @@ Option B (multi-model consensus) was the initial design and produces higher-qual
 1. **Cost**: Running two LLM synthesis calls doubles the most expensive node (~60% of total run cost)
 2. **Latency**: Concurrent synthesis still requires both calls to complete before merging
 3. **Complexity**: Merging two structured reports with disagreement tracking is non-trivial and error-prone
-4. **Diminishing returns**: When both models are from the same provider (OpenAI), disagreement rates are low
+4. **Diminishing returns**: When both models belong to the same provider/family, disagreement rates are low
 
 Option A was rejected because synthesis is the most critical node — a single failure should not discard all research findings.
 
@@ -273,7 +273,7 @@ Option C (SSE) was chosen for:
 
 ### Tradeoffs Accepted
 
-- **Network latency**: Each tool call adds ~5-10ms of network overhead vs in-process calls
+- **Network latency**: Each tool call adds modest network/serialization overhead vs in-process calls
 - **Deployment complexity**: 5 services vs 1 monolith
 - **Connection management**: MCP client connections must handle reconnection, timeouts, and auth token refresh
 
